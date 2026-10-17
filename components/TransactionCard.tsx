@@ -1,0 +1,81 @@
+import { StyleSheet, Text, View } from "react-native";
+
+import { colors } from "@/components/InventoryUI";
+import { StockTransaction } from "@/types/product";
+
+export default function TransactionCard({
+  transaction,
+}: {
+  transaction: StockTransaction;
+}) {
+  const isStockIn = transaction.type === "IN";
+  const sign = isStockIn ? "+" : "-";
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.header}>
+        <View style={styles.info}>
+          <Text style={styles.productName}>{transaction.productName}</Text>
+          <Text
+            style={[
+              styles.type,
+              { color: isStockIn ? colors.primary : colors.danger },
+            ]}
+          >
+            {isStockIn ? "Stock In" : "Stock Out"}
+          </Text>
+        </View>
+        <Text
+          style={[
+            styles.quantity,
+            { color: isStockIn ? colors.primary : colors.danger },
+          ]}
+        >
+          {sign}
+          {transaction.quantity} units
+        </Text>
+      </View>
+      <View style={styles.footer}>
+        <Text style={styles.stockChange}>
+          {transaction.previousQuantity} → {transaction.newQuantity}
+        </Text>
+        <Text style={styles.date}>{formatDate(transaction.createdAt)}</Text>
+      </View>
+    </View>
+  );
+}
+
+function formatDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return date.toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+const styles = StyleSheet.create({
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: 14,
+    marginBottom: 10,
+    padding: 15,
+  },
+  header: { alignItems: "center", flexDirection: "row" },
+  info: { flex: 1 },
+  productName: { color: colors.ink, fontSize: 16, fontWeight: "700" },
+  type: { fontSize: 13, fontWeight: "700", marginTop: 4 },
+  quantity: { fontSize: 15, fontWeight: "800" },
+  footer: {
+    borderTopColor: colors.line,
+    borderTopWidth: 1,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginTop: 13,
+    paddingTop: 11,
+  },
+  stockChange: { color: colors.ink, fontSize: 14, fontWeight: "700" },
+  date: { color: colors.muted, fontSize: 12 },
+});
