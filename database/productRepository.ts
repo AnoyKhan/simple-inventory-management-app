@@ -4,6 +4,7 @@ import {
     ProductInput,
     StockTransaction,
     StockTransactionType,
+    DamageReason,
 } from "@/types/product";
 
 export type ProductRow = {
@@ -26,12 +27,56 @@ type StockTransactionRow = {
   previous_quantity: number;
   new_quantity: number;
   created_at: string;
+  damage_reason: DamageReason | null;
+  damage_note: string | null;
 };
 
 export type StockAdjustmentResult = {
   product: Product;
   transaction: StockTransaction;
 };
+
+function parseProductId(id: string): number {
+  const numericId = Number(id);
+  if (!Number.isSafeInteger(numericId) || numericId <= 0) {
+    throw new Error("Product not found.");
+  }
+  return numericId;
+}
+
+function validateProductInput(input: ProductInput): void {
+  if (!input.name.trim() || !input.category.trim()) {
+    throw new Error("Product name and category are required.");
+  }
+  if (!Number.isFinite(input.price) || input.price < 0) {
+    throw new Error("Price must be a valid non-negative number.");
+  }
+  if (
+    !Number.isSafeInteger(input.quantity) ||
+    input.quantity < 0 ||
+    !Number.isSafeInteger(input.lowStockThreshold) ||
+    input.lowStockThreshold < 0
+  ) {
+    throw new Error("Quantity and low stock threshold must be whole numbers.");
+  }
+}
+
+function validateTransactionValues(
+  quantity: number,
+  previousQuantity: number,
+  newQuantity: number,
+): void {
+  if (
+    !Number.isSafeInteger(quantity) ||
+    quantity <= 0 ||
+    !Number.isSafeInteger(previousQuantity) ||
+    previousQuantity < 0 ||
+    !Number.isSafeInteger(newQuantity) ||
+    newQuantity < 0
+  ) {
+    throw new Error("Transaction quantities are invalid.");
+  }
+}
 
 function toProduct(row: ProductRow): Product {
   return {
@@ -54,6 +99,8 @@ function toStockTransaction(row: StockTransactionRow): StockTransaction {
     previousQuantity: row.previous_quantity,
     newQuantity: row.new_quantity,
     createdAt: row.created_at,
+    damageReason: row.damage_reason ?? undefined,
+    damageNote: row.damage_note ?? undefined,
   };
 }
 
@@ -67,22 +114,31 @@ export async function getProducts(): Promise<Product[]> {
 
 export async function getProductById(id: string): Promise<Product | undefined> {
   const database = await initializeDatabase();
+  const numericId = parseProductId(id);
   const row = await database.getFirstAsync<ProductRow>(
     "SELECT * FROM products WHERE id = ?",
-    Number(id),
+    numericId,
   );
   return row ? toProduct(row) : undefined;
 }
 
 export async function createProduct(input: ProductInput): Promise<Product> {
+  validateProductInput(input);
   const database = await initializeDatabase();
+  const duplicate = await database.getFirstAsync<{ id: number }>(
+    "SELECT id FROM products WHERE LOWER(name) = LOWER(?) LIMIT 1",
+    input.name.trim(),
+  );
+  if (duplicate) {
+    throw new Error("A product with this name already exists.");
+  }
   const timestamp = new Date().toISOString();
   const result = await database.runAsync(
     `INSERT INTO products
       (name, category, price, quantity, low_stock_threshold, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    input.name,
-    input.category,
+    input.name.trim(),
+    input.category.trim(),
     input.price,
     input.quantity,
     input.lowStockThreshold,
@@ -100,19 +156,39 @@ export async function updateProduct(
   id: string,
   input: ProductInput,
 ): Promise<Product> {
+  validateProductInput(input);
   const database = await initializeDatabase();
+  const numericId = parseProductId(id);
+  const existing = await database.getFirstAsync<ProductRow>(
+    "SELECT * FROM products WHERE id = ?",
+    numericId,
+  );
+  if (!existing) {
+    throw new Error("Product not found.");
+  }
+  if (input.quantity !== existing.quantity) {
+    throw new Error("Use stock operations to change product quantity.");
+  }
+  const duplicate = await database.getFirstAsync<{ id: number }>(
+    "SELECT id FROM products WHERE LOWER(name) = LOWER(?) AND id != ? LIMIT 1",
+    input.name.trim(),
+    numericId,
+  );
+  if (duplicate) {
+    throw new Error("A product with this name already exists.");
+  }
   const result = await database.runAsync(
     `UPDATE products
      SET name = ?, category = ?, price = ?, quantity = ?,
          low_stock_threshold = ?, updated_at = ?
      WHERE id = ?`,
-    input.name,
-    input.category,
+    input.name.trim(),
+    input.category.trim(),
     input.price,
     input.quantity,
     input.lowStockThreshold,
     new Date().toISOString(),
-    Number(id),
+    numericId,
   );
   if (result.changes === 0) {
     throw new Error("Product not found.");
@@ -126,33 +202,33 @@ export async function updateProduct(
 
 export async function deleteProduct(id: string): Promise<void> {
   const database = await initializeDatabase();
-  await database.runAsync("DELETE FROM products WHERE id = ?", Number(id));
+  const result = await database.runAsync(
+    "DELETE FROM products WHERE id = ?",
+    parseProductId(id),
+  );
+  if (result.changes === 0) {
+    throw new Error("Product not found.");
+  }
 }
 
 export async function updateStock(
   id: string,
   quantity: number,
 ): Promise<Product> {
-  const database = await initializeDatabase();
-  const result = await database.runAsync(
-    `UPDATE products
-     SET quantity = ?, updated_at = ?
-     WHERE id = ? AND ? >= 0`,
-    quantity,
-    new Date().toISOString(),
-    Number(id),
-    quantity,
+  parseProductId(id);
+  if (!Number.isSafeInteger(quantity) || quantity < 0) {
+    throw new Error("Quantity must be a non-negative whole number.");
+  }
+  const currentProduct = await getProductById(id);
+  if (!currentProduct) {
+    throw new Error("Product not found.");
+  }
+  if (currentProduct.quantity === quantity) return currentProduct;
+  const adjustment = await adjustStockAndCreateTransaction(
+    id,
+    quantity - currentProduct.quantity,
   );
-  if (result.changes === 0) {
-    throw new Error("Product not found or quantity is invalid.");
-  }
-  const product = await getProductById(id);
-  if (!product) {
-    throw new Error(
-      "The stock was updated but the product could not be loaded.",
-    );
-  }
-  return product;
+  return adjustment.product;
 }
 
 export async function createStockTransaction(
@@ -163,12 +239,20 @@ export async function createStockTransaction(
   previousQuantity: number,
   newQuantity: number,
 ): Promise<StockTransaction> {
+  const numericProductId = parseProductId(productId);
+  if (!productName.trim()) {
+    throw new Error("Product name is required.");
+  }
+  if (!["IN", "OUT", "DAMAGE"].includes(type)) {
+    throw new Error("Transaction type is invalid.");
+  }
+  validateTransactionValues(quantity, previousQuantity, newQuantity);
   const database = await initializeDatabase();
   const result = await database.runAsync(
     `INSERT INTO stock_transactions
       (product_id, product_name, type, quantity, previous_quantity, new_quantity, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    Number(productId),
+    numericProductId,
     productName,
     type,
     quantity,
@@ -191,12 +275,16 @@ export async function adjustStockAndCreateTransaction(
   amount: number,
 ): Promise<StockAdjustmentResult> {
   const database = await initializeDatabase();
+  const numericId = parseProductId(id);
+  if (!Number.isSafeInteger(amount) || amount === 0) {
+    throw new Error("Stock adjustment must be a non-zero whole number.");
+  }
   let adjustment: StockAdjustmentResult | undefined;
 
   await database.withTransactionAsync(async () => {
     const row = await database.getFirstAsync<ProductRow>(
       "SELECT * FROM products WHERE id = ?",
-      Number(id),
+      numericId,
     );
     if (!row) {
       throw new Error("Product not found.");
@@ -216,7 +304,7 @@ export async function adjustStockAndCreateTransaction(
        WHERE id = ?`,
       newQuantity,
       timestamp,
-      Number(id),
+      numericId,
     );
     if (updateResult.changes === 0) {
       throw new Error("Product not found.");
@@ -224,8 +312,8 @@ export async function adjustStockAndCreateTransaction(
 
     const transactionResult = await database.runAsync(
       `INSERT INTO stock_transactions
-        (product_id, product_name, type, quantity, previous_quantity, new_quantity, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        (product_id, product_name, type, quantity, previous_quantity, new_quantity, created_at, damage_reason, damage_note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
       row.id,
       row.name,
       type,
@@ -258,6 +346,93 @@ export async function adjustStockAndCreateTransaction(
   return adjustment;
 }
 
+export async function recordDamage(
+  id: string,
+  quantity: number,
+  reason: DamageReason,
+  note?: string,
+): Promise<StockAdjustmentResult> {
+  const database = await initializeDatabase();
+  const numericId = parseProductId(id);
+  let adjustment: StockAdjustmentResult | undefined;
+
+  await database.withTransactionAsync(async () => {
+    const row = await database.getFirstAsync<ProductRow>(
+      "SELECT * FROM products WHERE id = ?",
+      numericId,
+    );
+    if (!row) throw new Error("Product not found.");
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      throw new Error("Damage quantity must be a positive whole number.");
+    }
+    if (!["BROKEN", "EXPIRED", "OTHER"].includes(reason)) {
+      throw new Error("Damage reason is invalid.");
+    }
+    if (quantity > row.quantity) {
+      throw new Error("Damage quantity cannot exceed current stock.");
+    }
+
+    const newQuantity = row.quantity - quantity;
+    const timestamp = new Date().toISOString();
+    const updateResult = await database.runAsync(
+      "UPDATE products SET quantity = ?, updated_at = ? WHERE id = ?",
+      newQuantity,
+      timestamp,
+      numericId,
+    );
+    if (updateResult.changes === 0) throw new Error("Product not found.");
+
+    const transactionResult = await database.runAsync(
+      `INSERT INTO stock_transactions
+        (product_id, product_name, type, quantity, previous_quantity, new_quantity, created_at, damage_reason, damage_note)
+       VALUES (?, ?, 'DAMAGE', ?, ?, ?, ?, ?, ?)`,
+      row.id,
+      row.name,
+      quantity,
+      row.quantity,
+      newQuantity,
+      timestamp,
+      reason,
+      note?.trim() || null,
+    );
+    const transactionRow = await database.getFirstAsync<StockTransactionRow>(
+      "SELECT * FROM stock_transactions WHERE id = ?",
+      transactionResult.lastInsertRowId,
+    );
+    if (!transactionRow) throw new Error("The damage could not be recorded.");
+
+    adjustment = {
+      product: toProduct({ ...row, quantity: newQuantity, updated_at: timestamp }),
+      transaction: toStockTransaction(transactionRow),
+    };
+  });
+
+  if (!adjustment) throw new Error("The damage could not be completed.");
+  return adjustment;
+}
+
+export type MonthlyBestSeller = {
+  productName: string;
+  quantity: number;
+};
+
+export async function getMonthlyBestSellers(
+  start: string,
+  end: string,
+): Promise<MonthlyBestSeller[]> {
+  const database = await initializeDatabase();
+  return database.getAllAsync<MonthlyBestSeller>(
+    `SELECT product_name AS productName, SUM(quantity) AS quantity
+     FROM stock_transactions
+     WHERE type = 'OUT' AND created_at >= ? AND created_at < ?
+     GROUP BY product_id, product_name
+     ORDER BY quantity DESC, productName COLLATE NOCASE ASC
+     LIMIT 5`,
+    start,
+    end,
+  );
+}
+
 export async function getAllTransactions(): Promise<StockTransaction[]> {
   const database = await initializeDatabase();
   const rows = await database.getAllAsync<StockTransactionRow>(
@@ -270,9 +445,10 @@ export async function getTransactionsByProductId(
   productId: string,
 ): Promise<StockTransaction[]> {
   const database = await initializeDatabase();
+  const numericProductId = parseProductId(productId);
   const rows = await database.getAllAsync<StockTransactionRow>(
     "SELECT * FROM stock_transactions WHERE product_id = ? ORDER BY created_at DESC, id DESC",
-    Number(productId),
+    numericProductId,
   );
   return rows.map(toStockTransaction);
 }

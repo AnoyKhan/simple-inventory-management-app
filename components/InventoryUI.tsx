@@ -37,21 +37,25 @@ export function PrimaryButton({
   onPress,
   secondary = false,
   danger = false,
+  disabled = false,
 }: {
   title: string;
   onPress: () => void;
   secondary?: boolean;
   danger?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
+      disabled={disabled}
       style={({ pressed }) => [
         styles.button,
         secondary && styles.secondaryButton,
         danger && styles.dangerButton,
         pressed && styles.pressed,
+        disabled && styles.disabled,
       ]}
     >
       <Text
@@ -229,6 +233,7 @@ const styles = StyleSheet.create({
   secondaryText: { color: colors.ink },
   dangerText: { color: colors.danger },
   pressed: { opacity: 0.78 },
+  disabled: { opacity: 0.55 },
   statCard: {
     backgroundColor: colors.surface,
     borderRadius: 14,

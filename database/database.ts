@@ -35,13 +35,52 @@ async function setupDatabase(): Promise<SQLite.SQLiteDatabase> {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       product_id INTEGER NOT NULL,
       product_name TEXT NOT NULL,
-      type TEXT NOT NULL CHECK (type IN ('IN', 'OUT')),
+      type TEXT NOT NULL CHECK (type IN ('IN', 'OUT', 'DAMAGE')),
       quantity INTEGER NOT NULL,
       previous_quantity INTEGER NOT NULL,
       new_quantity INTEGER NOT NULL,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      damage_reason TEXT,
+      damage_note TEXT
     );
   `);
+  const transactionSchema = await database.getFirstAsync<{ sql: string }>(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'stock_transactions'",
+  );
+  if (!transactionSchema?.sql.includes("'DAMAGE'")) {
+    await database.execAsync(`
+      ALTER TABLE stock_transactions RENAME TO stock_transactions_legacy;
+      CREATE TABLE stock_transactions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_id INTEGER NOT NULL,
+        product_name TEXT NOT NULL,
+        type TEXT NOT NULL CHECK (type IN ('IN', 'OUT', 'DAMAGE')),
+        quantity INTEGER NOT NULL,
+        previous_quantity INTEGER NOT NULL,
+        new_quantity INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        damage_reason TEXT,
+        damage_note TEXT
+      );
+      INSERT INTO stock_transactions
+        (id, product_id, product_name, type, quantity, previous_quantity, new_quantity, created_at)
+      SELECT id, product_id, product_name, type, quantity, previous_quantity, new_quantity, created_at
+      FROM stock_transactions_legacy;
+      DROP TABLE stock_transactions_legacy;
+    `);
+  } else {
+    const columns = await database.getAllAsync<{ name: string }>(
+      "PRAGMA table_info(stock_transactions)",
+    );
+    if (!columns.some((column) => column.name === "damage_reason"))
+      await database.execAsync(
+        "ALTER TABLE stock_transactions ADD COLUMN damage_reason TEXT;",
+      );
+    if (!columns.some((column) => column.name === "damage_note"))
+      await database.execAsync(
+        "ALTER TABLE stock_transactions ADD COLUMN damage_note TEXT;",
+      );
+  }
 
   const result = await database.getFirstAsync<{ count: number }>(
     "SELECT COUNT(*) AS count FROM products",

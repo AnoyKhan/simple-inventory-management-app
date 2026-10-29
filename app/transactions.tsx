@@ -48,6 +48,11 @@ export default function TransactionsScreen() {
                 active={filter === "OUT"}
                 onPress={() => setFilter("OUT")}
               />
+              <FilterButton
+                label="Damage"
+                active={filter === "DAMAGE"}
+                onPress={() => setFilter("DAMAGE")}
+              />
             </View>
           </View>
         }

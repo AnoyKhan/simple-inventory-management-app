@@ -32,6 +32,7 @@ export default function EditProductScreen() {
     <Screen>
       <ProductForm
         initialValues={initialValues}
+        allowQuantityEdit={false}
         submitLabel="Save Changes"
         onCancel={() => router.back()}
         onSubmit={async (input) => {

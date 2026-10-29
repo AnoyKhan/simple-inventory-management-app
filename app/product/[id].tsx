@@ -105,6 +105,16 @@ export default function ProductDetailsScreen() {
           </View>
         </View>
         <PrimaryButton
+          title="Record Damage"
+          onPress={() =>
+            router.push({
+              pathname: "/stock-damage/[id]",
+              params: { id: product.id },
+            })
+          }
+          secondary
+        />
+        <PrimaryButton
           title="Delete Product"
           onPress={() =>
             Alert.alert(

@@ -13,6 +13,9 @@ import {
     createProduct,
     deleteProduct,
     getAllTransactions,
+    getMonthlyBestSellers,
+    MonthlyBestSeller,
+    recordDamage,
     getProducts,
     updateProduct,
 } from "@/database/productRepository";
@@ -21,6 +24,7 @@ import {
     ProductInput,
     StockStatus,
     StockTransaction,
+    DamageReason,
 } from "@/types/product";
 
 type InventoryContextValue = {
@@ -32,6 +36,8 @@ type InventoryContextValue = {
   updateProduct: (id: string, input: ProductInput) => Promise<void>;
   deleteProduct: (id: string) => Promise<void>;
   adjustStock: (id: string, amount: number) => Promise<void>;
+  recordDamage: (id: string, quantity: number, reason: DamageReason, note?: string) => Promise<void>;
+  getMonthlyBestSellers: (start: string, end: string) => Promise<MonthlyBestSeller[]>;
   refreshProducts: () => Promise<void>;
   getProduct: (id: string) => Product | undefined;
   getTransactionsForProduct: (id: string) => StockTransaction[];
@@ -107,6 +113,14 @@ export function InventoryProvider({ children }: PropsWithChildren) {
         );
         setTransactions((current) => [adjustment.transaction, ...current]);
       },
+      recordDamage: async (id, quantity, reason, note) => {
+        const adjustment = await recordDamage(id, quantity, reason, note);
+        setProducts((current) =>
+          current.map((item) => (item.id === id ? adjustment.product : item)),
+        );
+        setTransactions((current) => [adjustment.transaction, ...current]);
+      },
+      getMonthlyBestSellers,
       refreshProducts,
       getProduct: (id) => products.find((product) => product.id === id),
       getTransactionsForProduct: (id) =>

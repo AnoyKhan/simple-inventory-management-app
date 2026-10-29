@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import CategorySummary from "@/components/CategorySummary";
+import MonthlyBestSellers from "@/components/MonthlyBestSellers";
 import {
     EmptyState,
     PrimaryButton,
@@ -13,7 +14,6 @@ import {
     StatCard,
     colors,
 } from "@/components/InventoryUI";
-import TransactionCard from "@/components/TransactionCard";
 import { useInventory } from "@/context/InventoryContext";
 import {
     getCategorySummaries,
@@ -36,7 +36,6 @@ export default function TabOneScreen() {
     () => getInventoryInsights(stats, categories, transactions),
     [categories, stats, transactions],
   );
-  const recentTransactions = transactions.slice(0, 5);
   const maximumCategoryUnits = Math.max(
     ...categories.map((category) => category.totalUnits),
     0,
@@ -50,7 +49,7 @@ export default function TabOneScreen() {
           showsVerticalScrollIndicator={false}
         >
           <Text style={styles.eyebrow}>INVENTORY MANAGER</Text>
-          <Text style={styles.title}>Good morning</Text>
+          <Text style={styles.title}>Good Evening</Text>
           <Text style={styles.subtitle}>Here is your shop at a glance.</Text>
           {loading ? (
             <Text style={styles.status}>Loading inventory...</Text>
@@ -116,6 +115,7 @@ export default function TabOneScreen() {
                   />
                 </View>
               </View>
+              <MonthlyBestSellers />
               <View style={styles.recentHeader}>
                 <SectionTitle>Recent Products</SectionTitle>
                 <Text
@@ -133,25 +133,6 @@ export default function TabOneScreen() {
                   onPress={() => router.push(`/product/${product.id}`)}
                 />
               ))}
-              <View style={styles.sectionHeader}>
-                <SectionTitle>Recent Transactions</SectionTitle>
-                <Text
-                  style={styles.link}
-                  onPress={() => router.push("/transactions")}
-                >
-                  View All
-                </Text>
-              </View>
-              {recentTransactions.length > 0 ? (
-                recentTransactions.map((transaction) => (
-                  <TransactionCard
-                    key={transaction.id}
-                    transaction={transaction}
-                  />
-                ))
-              ) : (
-                <Text style={styles.emptyText}>No transactions yet</Text>
-              )}
               <SectionTitle>Inventory by Category</SectionTitle>
               {categories.map((category) => (
                 <CategorySummary

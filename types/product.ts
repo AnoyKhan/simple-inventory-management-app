@@ -11,7 +11,8 @@ export type ProductInput = Omit<Product, "id">;
 
 export type StockStatus = "In Stock" | "Low Stock" | "Out of Stock";
 
-export type StockTransactionType = "IN" | "OUT";
+export type StockTransactionType = "IN" | "OUT" | "DAMAGE";
+export type DamageReason = "BROKEN" | "EXPIRED" | "OTHER";
 
 export type StockTransaction = {
   id: string;
@@ -22,4 +23,6 @@ export type StockTransaction = {
   previousQuantity: number;
   newQuantity: number;
   createdAt: string;
+  damageReason?: DamageReason;
+  damageNote?: string;
 };

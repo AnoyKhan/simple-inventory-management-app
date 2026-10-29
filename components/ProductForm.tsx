@@ -12,6 +12,7 @@ import { ProductInput } from "@/types/product";
 
 type Props = {
   initialValues?: ProductInput;
+  allowQuantityEdit?: boolean;
   submitLabel: string;
   onSubmit: (input: ProductInput) => void | Promise<void>;
   onCancel: () => void;
@@ -20,6 +21,7 @@ type FormValues = Record<keyof ProductInput, string>;
 
 export default function ProductForm({
   initialValues,
+  allowQuantityEdit = true,
   submitLabel,
   onSubmit,
   onCancel,
@@ -36,6 +38,7 @@ export default function ProductForm({
   const update = (key: keyof FormValues, value: string) =>
     setValues((current) => ({ ...current, [key]: value }));
   const submit = async () => {
+    if (saving) return;
     const price = Number(values.price);
     const quantity = Number(values.quantity);
     const threshold = Number(values.lowStockThreshold);
@@ -64,7 +67,7 @@ export default function ProductForm({
       });
     } catch (cause) {
       console.error("Unable to save product", cause);
-      setError("Unable to save product.");
+      setError(cause instanceof Error ? cause.message : "Unable to save product.");
     } finally {
       setSaving(false);
     }
@@ -97,13 +100,15 @@ export default function ProductForm({
           placeholder="0.00"
           keyboardType="decimal-pad"
         />
-        <InputField
-          label="Quantity"
-          value={values.quantity}
-          onChangeText={(value) => update("quantity", value)}
-          placeholder="0"
-          keyboardType="number-pad"
-        />
+        {allowQuantityEdit ? (
+          <InputField
+            label="Quantity"
+            value={values.quantity}
+            onChangeText={(value) => update("quantity", value)}
+            placeholder="0"
+            keyboardType="number-pad"
+          />
+        ) : null}
         <InputField
           label="Low Stock Threshold"
           value={values.lowStockThreshold}
@@ -123,6 +128,7 @@ export default function ProductForm({
           <PrimaryButton
             title={saving ? "Saving..." : submitLabel}
             onPress={submit}
+            disabled={saving}
           />
           <PrimaryButton title="Cancel" onPress={onCancel} secondary />
         </View>

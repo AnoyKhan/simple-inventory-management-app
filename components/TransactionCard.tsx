@@ -9,6 +9,7 @@ export default function TransactionCard({
   transaction: StockTransaction;
 }) {
   const isStockIn = transaction.type === "IN";
+  const isDamage = transaction.type === "DAMAGE";
   const sign = isStockIn ? "+" : "-";
 
   return (
@@ -19,16 +20,16 @@ export default function TransactionCard({
           <Text
             style={[
               styles.type,
-              { color: isStockIn ? colors.primary : colors.danger },
+              { color: isStockIn ? colors.primary : isDamage ? colors.warning : colors.danger },
             ]}
           >
-            {isStockIn ? "Stock In" : "Stock Out"}
+            {isStockIn ? "Stock In" : isDamage ? "Damage" : "Stock Out"}
           </Text>
         </View>
         <Text
           style={[
             styles.quantity,
-            { color: isStockIn ? colors.primary : colors.danger },
+            { color: isStockIn ? colors.primary : isDamage ? colors.warning : colors.danger },
           ]}
         >
           {sign}
@@ -41,8 +42,18 @@ export default function TransactionCard({
         </Text>
         <Text style={styles.date}>{formatDate(transaction.createdAt)}</Text>
       </View>
+      {isDamage && transaction.damageReason ? (
+        <Text style={styles.damageDetails}>
+          {formatDamageReason(transaction.damageReason)}
+          {transaction.damageNote ? `: ${transaction.damageNote}` : ""}
+        </Text>
+      ) : null}
     </View>
   );
+}
+
+function formatDamageReason(reason: string) {
+  return reason.charAt(0) + reason.slice(1).toLowerCase();
 }
 
 function formatDate(value: string) {
@@ -78,4 +89,5 @@ const styles = StyleSheet.create({
   },
   stockChange: { color: colors.ink, fontSize: 14, fontWeight: "700" },
   date: { color: colors.muted, fontSize: 12 },
+  damageDetails: { color: colors.warning, fontSize: 13, marginTop: 9 },
 });

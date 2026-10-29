@@ -67,6 +67,10 @@ function RootLayoutNav() {
             name="stock-out/[id]"
             options={{ title: "Stock Out" }}
           />
+          <Stack.Screen
+            name="stock-damage/[id]"
+            options={{ title: "Damage" }}
+          />
         </Stack>
       </ThemeProvider>
     </InventoryProvider>
