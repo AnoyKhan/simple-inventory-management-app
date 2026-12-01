@@ -5,6 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import CategorySummary from "@/components/CategorySummary";
 import MonthlyBestSellers from "@/components/MonthlyBestSellers";
+import MonthlyFinancialAnalytics from "@/components/MonthlyFinancialAnalytics";
 import {
     EmptyState,
     PrimaryButton,
@@ -15,6 +16,7 @@ import {
     colors,
 } from "@/components/InventoryUI";
 import { useInventory } from "@/context/InventoryContext";
+import { formatBdtFromCents } from "@/utils/currency";
 import {
     getCategorySummaries,
     getInventoryInsights,
@@ -25,6 +27,7 @@ export default function TabOneScreen() {
   const {
     products,
     transactions,
+    customers,
     loading,
     error,
     getStockStatus,
@@ -38,6 +41,10 @@ export default function TabOneScreen() {
   );
   const maximumCategoryUnits = Math.max(
     ...categories.map((category) => category.totalUnits),
+    0,
+  );
+  const outstandingDue = customers.reduce(
+    (total, customer) => total + customer.outstandingDueCents,
     0,
   );
 
@@ -62,30 +69,9 @@ export default function TabOneScreen() {
               secondary
             />
           ) : null}
-          <SectionTitle>Quick Actions</SectionTitle>
-          <View style={styles.actions}>
-            <PrimaryButton
-              title="Add Product"
-              onPress={() => router.push("/add")}
-            />
-            <PrimaryButton
-              title="View Products"
-              onPress={() => router.push("/products")}
-              secondary
-            />
-            <PrimaryButton
-              title="Transaction History"
-              onPress={() => router.push("/transactions")}
-              secondary
-            />
-          </View>
           {loading || error ? null : products.length === 0 ? (
             <View style={styles.emptySection}>
               <EmptyState message="No products yet" />
-              <PrimaryButton
-                title="Add Product"
-                onPress={() => router.push("/add")}
-              />
             </View>
           ) : (
             <>
@@ -114,7 +100,15 @@ export default function TabOneScreen() {
                     accent="#8B5E3C"
                   />
                 </View>
+                <View style={styles.statRow}>
+                  <StatCard
+                    label="Outstanding Due"
+                    value={formatBdtFromCents(outstandingDue)}
+                    accent="#A15C00"
+                  />
+                </View>
               </View>
+              <MonthlyFinancialAnalytics />
               <MonthlyBestSellers />
               <View style={styles.recentHeader}>
                 <SectionTitle>Recent Products</SectionTitle>
@@ -130,7 +124,12 @@ export default function TabOneScreen() {
                   key={product.id}
                   product={product}
                   status={getStockStatus(product)}
-                  onPress={() => router.push(`/product/${product.id}`)}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/product/[id]",
+                      params: { id: product.id },
+                    })
+                  }
                 />
               ))}
               <SectionTitle>Inventory by Category</SectionTitle>
@@ -171,7 +170,6 @@ const styles = StyleSheet.create({
   status: { color: colors.muted, fontSize: 14, marginTop: 14 },
   stats: { marginBottom: 30, marginTop: 24 },
   statRow: { flexDirection: "row", marginBottom: 8 },
-  actions: { gap: 10, marginBottom: 28 },
   emptySection: { marginBottom: 24 },
   emptyText: { color: colors.muted, marginBottom: 18 },
   sectionHeader: {

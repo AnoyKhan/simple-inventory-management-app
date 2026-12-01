@@ -1,8 +1,10 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import {
   PrimaryButton,
+  InputField,
   Screen,
   SectionTitle,
   StockBadge,
@@ -10,6 +12,8 @@ import {
 } from "@/components/InventoryUI";
 import TransactionCard from "@/components/TransactionCard";
 import { useInventory } from "@/context/InventoryContext";
+import { formatBdt } from "@/utils/currency";
+import { backOrReplace } from "@/utils/navigation";
 
 export default function ProductDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -22,6 +26,10 @@ export default function ProductDetailsScreen() {
     deleteProduct,
   } = useInventory();
   const product = getProduct(id);
+  const [transactionFilter, setTransactionFilter] = useState<"ALL" | "IN" | "OUT" | "DAMAGE">("ALL");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [oldestFirst, setOldestFirst] = useState(false);
   if (loading)
     return (
       <Screen>
@@ -41,7 +49,22 @@ export default function ProductDetailsScreen() {
       </Screen>
     );
   const status = getStockStatus(product);
-  const recentTransactions = getTransactionsForProduct(product.id).slice(0, 5);
+  const allTransactions = getTransactionsForProduct(product.id);
+  const filteredTransactions = allTransactions
+    .filter((transaction) => {
+      const day = transaction.createdAt.slice(0, 10);
+      return (
+        (transactionFilter === "ALL" || transaction.type === transactionFilter) &&
+        (!fromDate || day >= fromDate) &&
+        (!toDate || day <= toDate)
+      );
+    })
+    .sort((a, b) =>
+      oldestFirst
+        ? a.createdAt.localeCompare(b.createdAt)
+        : b.createdAt.localeCompare(a.createdAt),
+    )
+  const recentTransactions = filteredTransactions.slice(0, 5);
   return (
     <Screen>
       <ScrollView contentContainerStyle={styles.content}>
@@ -54,7 +77,15 @@ export default function ProductDetailsScreen() {
           <StockBadge status={status} />
         </View>
         <View style={styles.details}>
-          <Detail label="Price" value={`$${product.price.toFixed(2)}`} />
+          <Detail label="Price" value={formatBdt(product.price)} />
+          <Detail
+            label="Purchase cost"
+            value={
+              product.purchaseCost == null
+                ? "Unavailable"
+                : formatBdt(product.purchaseCost)
+            }
+          />
           <Detail
             label="Current quantity"
             value={`${product.quantity} units`}
@@ -78,6 +109,60 @@ export default function ProductDetailsScreen() {
             View All History
           </Text>
         </View>
+        <View style={styles.filterRow}>
+          {[
+            ["ALL", "All"],
+            ["IN", "Stock In"],
+            ["OUT", "Stock Out"],
+            ["DAMAGE", "Damage"],
+          ].map(([value, label]) => (
+            <Pressable
+              key={value}
+              onPress={() => setTransactionFilter(value as typeof transactionFilter)}
+              style={[styles.filter, transactionFilter === value && styles.activeFilter]}
+            >
+              <Text style={[styles.filterText, transactionFilter === value && styles.activeFilterText]}>
+                {label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={styles.dateRow}>
+          <InputField
+            label="From (YYYY-MM-DD)"
+            value={fromDate}
+            onChangeText={setFromDate}
+            placeholder="Optional"
+          />
+          <InputField
+            label="To (YYYY-MM-DD)"
+            value={toDate}
+            onChangeText={setToDate}
+            placeholder="Optional"
+          />
+        </View>
+        <View style={styles.filterActions}>
+          <PrimaryButton
+            title={oldestFirst ? "Oldest first" : "Newest first"}
+            onPress={() => setOldestFirst((value) => !value)}
+            secondary
+          />
+          <PrimaryButton
+            title="Clear"
+            onPress={() => {
+              setTransactionFilter("ALL");
+              setFromDate("");
+              setToDate("");
+              setOldestFirst(false);
+            }}
+            secondary
+          />
+        </View>
+        <Text style={styles.count}>
+          {filteredTransactions.length} matching transaction
+          {filteredTransactions.length === 1 ? "" : "s"}
+          {filteredTransactions.length > 5 ? " · Showing the 5 most recent" : ""}
+        </Text>
         {recentTransactions.length > 0 ? (
           recentTransactions.map((transaction) => (
             <TransactionCard key={transaction.id} transaction={transaction} />
@@ -128,7 +213,7 @@ export default function ProductDetailsScreen() {
                   onPress: async () => {
                     try {
                       await deleteProduct(product.id);
-                      router.back();
+                      backOrReplace("/products");
                     } catch (cause) {
                       console.error("Unable to delete product", cause);
                       Alert.alert(
@@ -210,5 +295,13 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   noTransactions: { color: colors.muted, marginBottom: 18 },
+  filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginBottom: 8 },
+  filter: { backgroundColor: colors.surface, borderColor: colors.line, borderRadius: 9, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 8 },
+  activeFilter: { backgroundColor: colors.primary, borderColor: colors.primary },
+  filterText: { color: colors.ink, fontSize: 12, fontWeight: "700" },
+  activeFilterText: { color: "#FFFFFF" },
+  dateRow: { flexDirection: "row", gap: 8 },
+  filterActions: { flexDirection: "row", gap: 8, marginBottom: 8 },
+  count: { color: colors.muted, fontSize: 13, marginBottom: 10 },
   missing: { color: colors.ink, fontSize: 18, paddingTop: 30 },
 });

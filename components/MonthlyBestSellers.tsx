@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { colors } from "@/components/InventoryUI";
@@ -16,36 +17,48 @@ function monthLabel(value: Date) {
   });
 }
 
+function monthBoundary(value: Date, monthOffset = 0) {
+  return new Date(
+    value.getFullYear(),
+    value.getMonth() + monthOffset,
+    1,
+  ).toISOString();
+}
+
 export default function MonthlyBestSellers() {
-  const { getMonthlyBestSellers } = useInventory();
+  const { getMonthlyBestSellers, salesRevision } = useInventory();
   const [selectedMonth, setSelectedMonth] = useState(() => monthStart(new Date()));
   const [sales, setSales] = useState<MonthlyBestSeller[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const currentMonth = useMemo(() => monthStart(new Date()), []);
 
-  useEffect(() => {
-    let active = true;
-    const start = selectedMonth;
-    const end = new Date(start.getFullYear(), start.getMonth() + 1, 1);
-    void getMonthlyBestSellers(start.toISOString(), end.toISOString())
-      .then((result) => {
-        if (active) {
-          setSales(result);
-          setError(null);
-        }
-      })
-      .catch((cause: unknown) => {
-        console.error("Unable to load monthly best sellers", cause);
-        if (active) setError("Unable to load sales for this month.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [getMonthlyBestSellers, selectedMonth]);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      setLoading(true);
+      void getMonthlyBestSellers(
+        monthBoundary(selectedMonth),
+        monthBoundary(selectedMonth, 1),
+      )
+        .then((result) => {
+          if (active) {
+            setSales(result);
+            setError(null);
+          }
+        })
+        .catch((cause: unknown) => {
+          console.error("Unable to load monthly best sellers", cause);
+          if (active) setError("Unable to load sales for this month.");
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }, [getMonthlyBestSellers, salesRevision, selectedMonth]),
+  );
 
   const maximum = Math.max(...sales.map((item) => item.quantity), 1);
   const canGoForward = selectedMonth < currentMonth;

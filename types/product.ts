@@ -3,11 +3,14 @@ export type Product = {
   name: string;
   category: string;
   price: number;
+  purchaseCost: number | null;
   quantity: number;
   lowStockThreshold: number;
 };
 
-export type ProductInput = Omit<Product, "id">;
+export type ProductInput = Omit<Product, "id" | "purchaseCost"> & {
+  purchaseCost?: number | null;
+};
 
 export type StockStatus = "In Stock" | "Low Stock" | "Out of Stock";
 
@@ -25,4 +28,9 @@ export type StockTransaction = {
   createdAt: string;
   damageReason?: DamageReason;
   damageNote?: string;
+  source: "GENERAL" | "SALE";
+  unitSellingPriceCents?: number;
+  unitPurchaseCostCents?: number;
+  totalValueCents?: number;
+  saleId?: string;
 };

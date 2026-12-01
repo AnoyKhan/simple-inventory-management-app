@@ -13,8 +13,7 @@ export {
 } from "expo-router";
 
 export const unstable_settings = {
-  // Ensure that reloading on `/modal` keeps a back button present.
-  initialRouteName: "(tabs)",
+  anchor: "(tabs)",
 };
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
@@ -56,21 +55,6 @@ function RootLayoutNav() {
           }}
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="add" options={{ title: "Add Product" }} />
-          <Stack.Screen
-            name="product/[id]"
-            options={{ title: "Product Details" }}
-          />
-          <Stack.Screen name="edit/[id]" options={{ title: "Edit Product" }} />
-          <Stack.Screen name="stock-in/[id]" options={{ title: "Stock In" }} />
-          <Stack.Screen
-            name="stock-out/[id]"
-            options={{ title: "Stock Out" }}
-          />
-          <Stack.Screen
-            name="stock-damage/[id]"
-            options={{ title: "Damage" }}
-          />
         </Stack>
       </ThemeProvider>
     </InventoryProvider>

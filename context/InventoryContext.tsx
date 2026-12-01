@@ -14,7 +14,11 @@ import {
     deleteProduct,
     getAllTransactions,
     getMonthlyBestSellers,
+    getMonthlyFinancialSummary,
     MonthlyBestSeller,
+    MonthlyFinancialSummary,
+    getMonthlyRevenueTrend,
+    MonthlyRevenuePoint,
     recordDamage,
     getProducts,
     updateProduct,
@@ -26,10 +30,28 @@ import {
     StockTransaction,
     DamageReason,
 } from "@/types/product";
+import {
+  Customer,
+  CustomerInput,
+  CustomerPayment,
+  CustomerPurchase,
+  CustomerSummary,
+} from "@/types/customer";
+import {
+  createCustomer,
+  createCustomerSale,
+  deleteCustomer,
+  getCustomerPayments,
+  getCustomerPurchases,
+  getCustomers,
+  recordCustomerPayment,
+  updateCustomer,
+} from "@/database/customerRepository";
 
 type InventoryContextValue = {
   products: Product[];
   transactions: StockTransaction[];
+  customers: CustomerSummary[];
   loading: boolean;
   error: string | null;
   addProduct: (input: ProductInput) => Promise<Product>;
@@ -38,10 +60,34 @@ type InventoryContextValue = {
   adjustStock: (id: string, amount: number) => Promise<void>;
   recordDamage: (id: string, quantity: number, reason: DamageReason, note?: string) => Promise<void>;
   getMonthlyBestSellers: (start: string, end: string) => Promise<MonthlyBestSeller[]>;
+  getMonthlyFinancialSummary: (
+    start: string,
+    end: string,
+  ) => Promise<MonthlyFinancialSummary>;
+  getMonthlyRevenueTrend: (endMonth: string) => Promise<MonthlyRevenuePoint[]>;
+  financialRevision: number;
+  salesRevision: number;
   refreshProducts: () => Promise<void>;
   getProduct: (id: string) => Product | undefined;
   getTransactionsForProduct: (id: string) => StockTransaction[];
   getStockStatus: (product: Product) => StockStatus;
+  addCustomer: (input: CustomerInput) => Promise<Customer>;
+  updateCustomer: (id: string, input: CustomerInput) => Promise<void>;
+  deleteCustomer: (id: string) => Promise<void>;
+  getCustomerPurchases: (id: string) => Promise<CustomerPurchase[]>;
+  getCustomerPayments: (id: string) => Promise<CustomerPayment[]>;
+  createCustomerSale: (input: {
+    customerId: string;
+    productId: string;
+    quantity: number;
+    unitSellingPriceCents: number;
+    paidAmountCents: number;
+  }) => Promise<CustomerPurchase>;
+  recordCustomerPayment: (
+    customerId: string,
+    purchaseId: string,
+    amountCents: number,
+  ) => Promise<CustomerPurchase>;
 };
 
 const InventoryContext = createContext<InventoryContextValue | undefined>(
@@ -51,25 +97,30 @@ const InventoryContext = createContext<InventoryContextValue | undefined>(
 export function InventoryProvider({ children }: PropsWithChildren) {
   const [products, setProducts] = useState<Product[]>([]);
   const [transactions, setTransactions] = useState<StockTransaction[]>([]);
+  const [customers, setCustomers] = useState<CustomerSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [financialRevision, setFinancialRevision] = useState(0);
+  const [salesRevision, setSalesRevision] = useState(0);
 
-  const refreshProducts = async () => {
-    setLoading(true);
+  const refreshProducts = async (showLoading = true) => {
+    if (showLoading) setLoading(true);
     try {
       await initializeDatabase();
-      const [loadedProducts, loadedTransactions] = await Promise.all([
+      const [loadedProducts, loadedTransactions, loadedCustomers] = await Promise.all([
         getProducts(),
         getAllTransactions(),
+        getCustomers(),
       ]);
       setProducts(loadedProducts);
       setTransactions(loadedTransactions);
+      setCustomers(loadedCustomers);
       setError(null);
     } catch (cause) {
       console.error("Unable to load inventory", cause);
       setError("Unable to load inventory.");
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   };
 
@@ -81,6 +132,7 @@ export function InventoryProvider({ children }: PropsWithChildren) {
     () => ({
       products,
       transactions,
+      customers,
       loading,
       error,
       addProduct: async (input) => {
@@ -120,7 +172,53 @@ export function InventoryProvider({ children }: PropsWithChildren) {
         );
         setTransactions((current) => [adjustment.transaction, ...current]);
       },
+      addCustomer: async (input) => {
+        const customer = await createCustomer(input);
+        setCustomers((current) =>
+          [...current, { ...customer, outstandingDueCents: 0 }].sort((a, b) =>
+            a.fullName.localeCompare(b.fullName),
+          ),
+        );
+        return customer;
+      },
+      updateCustomer: async (id, input) => {
+        const customer = await updateCustomer(id, input);
+        setCustomers((current) =>
+          current.map((item) =>
+            item.id === id
+              ? { ...customer, outstandingDueCents: item.outstandingDueCents }
+              : item,
+          ),
+        );
+      },
+      deleteCustomer: async (id) => {
+        await deleteCustomer(id);
+        setCustomers((current) => current.filter((item) => item.id !== id));
+      },
+      getCustomerPurchases,
+      getCustomerPayments,
+      createCustomerSale: async (input) => {
+        const purchase = await createCustomerSale(input);
+        setFinancialRevision((current) => current + 1);
+        setSalesRevision((current) => current + 1);
+        await refreshProducts(false);
+        return purchase;
+      },
+      recordCustomerPayment: async (customerId, purchaseId, amountCents) => {
+        const purchase = await recordCustomerPayment(
+          customerId,
+          purchaseId,
+          amountCents,
+        );
+        setFinancialRevision((current) => current + 1);
+        await refreshProducts(false);
+        return purchase;
+      },
       getMonthlyBestSellers,
+      getMonthlyFinancialSummary,
+      getMonthlyRevenueTrend,
+      financialRevision,
+      salesRevision,
       refreshProducts,
       getProduct: (id) => products.find((product) => product.id === id),
       getTransactionsForProduct: (id) =>
@@ -132,7 +230,7 @@ export function InventoryProvider({ children }: PropsWithChildren) {
             ? "Low Stock"
             : "In Stock",
     }),
-    [error, loading, products, transactions],
+    [customers, error, financialRevision, loading, products, salesRevision, transactions],
   );
 
   return (

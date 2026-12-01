@@ -1,4 +1,4 @@
-import { StockOperation } from "@/app/stock-in/[id]";
+import StockOperation from "@/components/StockOperation";
 
 export default function StockDamageScreen() {
   return <StockOperation mode="damage" />;

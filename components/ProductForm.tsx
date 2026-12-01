@@ -1,9 +1,12 @@
 import { useState } from "react";
 import {
     KeyboardAvoidingView,
+    Modal,
     Platform,
+    Pressable,
     ScrollView,
     StyleSheet,
+    Text,
     View,
 } from "react-native";
 
@@ -18,6 +21,7 @@ type Props = {
   onCancel: () => void;
 };
 type FormValues = Record<keyof ProductInput, string>;
+const categories = ["Electronics", "Grocery", "Clothing", "Others"];
 
 export default function ProductForm({
   initialValues,
@@ -30,16 +34,20 @@ export default function ProductForm({
     name: initialValues?.name ?? "",
     category: initialValues?.category ?? "",
     price: initialValues?.price.toString() ?? "",
+    purchaseCost: initialValues?.purchaseCost?.toString() ?? "",
     quantity: initialValues?.quantity.toString() ?? "",
     lowStockThreshold: initialValues?.lowStockThreshold.toString() ?? "",
   });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [categoryOpen, setCategoryOpen] = useState(false);
   const update = (key: keyof FormValues, value: string) =>
     setValues((current) => ({ ...current, [key]: value }));
   const submit = async () => {
     if (saving) return;
     const price = Number(values.price);
+    const purchaseCost =
+      values.purchaseCost.trim() === "" ? null : Number(values.purchaseCost);
     const quantity = Number(values.quantity);
     const threshold = Number(values.lowStockThreshold);
     if (
@@ -47,6 +55,8 @@ export default function ProductForm({
       !values.category.trim() ||
       !Number.isFinite(price) ||
       price < 0 ||
+      (purchaseCost !== null &&
+        (!Number.isFinite(purchaseCost) || purchaseCost < 0)) ||
       !Number.isInteger(quantity) ||
       quantity < 0 ||
       !Number.isInteger(threshold) ||
@@ -62,6 +72,7 @@ export default function ProductForm({
         name: values.name.trim(),
         category: values.category.trim(),
         price,
+        purchaseCost,
         quantity,
         lowStockThreshold: threshold,
       });
@@ -74,12 +85,17 @@ export default function ProductForm({
   };
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 64 : 0}
       style={styles.keyboard}
     >
       <ScrollView
+        style={styles.scroll}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets
+        showsVerticalScrollIndicator
       >
         <InputField
           label="Product Name"
@@ -87,16 +103,30 @@ export default function ProductForm({
           onChangeText={(value) => update("name", value)}
           placeholder="e.g. Wireless Mouse"
         />
+        <Text style={styles.label}>Category</Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setCategoryOpen(true)}
+          style={styles.select}
+        >
+          <Text style={values.category ? styles.selectText : styles.placeholder}>
+            {values.category || "Select a category"}
+          </Text>
+        </Pressable>
+        <Text style={styles.fieldError}>
+          {!values.category.trim() ? "Category is required." : " "}
+        </Text>
         <InputField
-          label="Category"
-          value={values.category}
-          onChangeText={(value) => update("category", value)}
-          placeholder="e.g. Accessories"
-        />
-        <InputField
-          label="Price"
+          label="Price (BDT)"
           value={values.price}
           onChangeText={(value) => update("price", value)}
+          placeholder="0.00"
+          keyboardType="decimal-pad"
+        />
+        <InputField
+          label="Purchase Cost (BDT, optional)"
+          value={values.purchaseCost}
+          onChangeText={(value) => update("purchaseCost", value)}
           placeholder="0.00"
           keyboardType="decimal-pad"
         />
@@ -117,12 +147,7 @@ export default function ProductForm({
           keyboardType="number-pad"
         />
         {error ? (
-          <InputField
-            label=""
-            error={error}
-            editable={false}
-            style={styles.hiddenInput}
-          />
+          <Text style={styles.formError}>{error}</Text>
         ) : null}
         <View style={styles.actions}>
           <PrimaryButton
@@ -133,17 +158,92 @@ export default function ProductForm({
           <PrimaryButton title="Cancel" onPress={onCancel} secondary />
         </View>
       </ScrollView>
+      <Modal
+        visible={categoryOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCategoryOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setCategoryOpen(false)}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Select category</Text>
+            <ScrollView
+              bounces={false}
+              showsVerticalScrollIndicator
+              style={styles.categoryModalScroll}
+            >
+              {[
+                ...categories,
+                ...(values.category && !categories.includes(values.category)
+                  ? [values.category]
+                  : []),
+              ].map((category) => (
+                <Pressable
+                  key={category}
+                  onPress={() => {
+                    update("category", category);
+                    setCategoryOpen(false);
+                  }}
+                  style={styles.option}
+                >
+                  <Text style={styles.optionText}>{category}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        </Pressable>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
 const styles = StyleSheet.create({
   keyboard: { flex: 1 },
-  content: { paddingBottom: 30, paddingTop: 18 },
-  actions: { gap: 10, marginTop: 8 },
-  hiddenInput: {
-    backgroundColor: colors.background,
-    borderWidth: 0,
-    height: 18,
-    padding: 0,
+  scroll: { flex: 1 },
+  content: {
+    flexGrow: 1,
+    paddingBottom: 36,
+    paddingTop: 14,
   },
+  actions: { gap: 10, marginTop: 8 },
+  formError: {
+    backgroundColor: colors.dangerSoft,
+    borderRadius: 10,
+    color: colors.danger,
+    flexShrink: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  label: { color: colors.ink, fontSize: 14, fontWeight: "600", marginBottom: 7 },
+  select: {
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderColor: colors.line,
+    borderRadius: 11,
+    borderWidth: 1,
+    flexDirection: "row",
+    height: 50,
+    paddingHorizontal: 14,
+  },
+  selectText: { color: colors.ink, fontSize: 16 },
+  placeholder: { color: colors.muted, fontSize: 16 },
+  fieldError: { color: colors.danger, fontSize: 12, height: 18, marginTop: 3 },
+  modalBackdrop: {
+    backgroundColor: "rgba(0,0,0,0.35)",
+    flex: 1,
+    justifyContent: "center",
+    padding: 24,
+  },
+  modalCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    maxHeight: "70%",
+    padding: 18,
+  },
+  modalTitle: { color: colors.ink, fontSize: 18, fontWeight: "700", marginBottom: 8 },
+  categoryModalScroll: { flexGrow: 0 },
+  option: { borderBottomColor: colors.line, borderBottomWidth: 1, paddingVertical: 15 },
+  optionText: { color: colors.ink, fontSize: 16 },
 });

@@ -4,6 +4,7 @@ import { StyleSheet, Text } from "react-native";
 import { Screen, colors } from "@/components/InventoryUI";
 import ProductForm from "@/components/ProductForm";
 import { useInventory } from "@/context/InventoryContext";
+import { backOrReplace } from "@/utils/navigation";
 
 export default function EditProductScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -34,7 +35,7 @@ export default function EditProductScreen() {
         initialValues={initialValues}
         allowQuantityEdit={false}
         submitLabel="Save Changes"
-        onCancel={() => router.back()}
+        onCancel={() => backOrReplace("/products")}
         onSubmit={async (input) => {
           await updateProduct(product.id, input);
           router.replace(`/product/${product.id}`);

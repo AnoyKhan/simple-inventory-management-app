@@ -9,6 +9,7 @@ import {
 } from "react-native";
 
 import { Product, StockStatus } from "@/types/product";
+import { formatBdt } from "@/utils/currency";
 
 export const colors = {
   background: "#F6F7F9",
@@ -146,11 +147,17 @@ export function ProductCard({
             {product.name}
           </Text>
           <Text style={styles.productCategory}>{product.category}</Text>
+          <Text style={styles.productCost}>
+            Purchase cost:{" "}
+            {product.purchaseCost == null
+              ? "Unavailable"
+              : formatBdt(product.purchaseCost)}
+          </Text>
         </View>
         <StockBadge status={status} />
       </View>
       <View style={styles.productBottom}>
-        <Text style={styles.price}>${product.price.toFixed(2)}</Text>
+        <Text style={styles.price}>{formatBdt(product.price)}</Text>
         <Text style={styles.quantity}>{product.quantity} units</Text>
       </View>
     </Pressable>
@@ -267,6 +274,7 @@ const styles = StyleSheet.create({
   productInfo: { flex: 1 },
   productName: { color: colors.ink, fontSize: 16, fontWeight: "700" },
   productCategory: { color: colors.muted, fontSize: 13, marginTop: 3 },
+  productCost: { color: colors.muted, fontSize: 12, marginTop: 4 },
   productBottom: {
     borderTopColor: colors.line,
     borderTopWidth: 1,

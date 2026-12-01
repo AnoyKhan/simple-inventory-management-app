@@ -12,6 +12,7 @@ export type ProductRow = {
   name: string;
   category: string;
   price: number;
+  purchase_cost_cents: number | null;
   quantity: number;
   low_stock_threshold: number;
   created_at: string;
@@ -29,6 +30,11 @@ type StockTransactionRow = {
   created_at: string;
   damage_reason: DamageReason | null;
   damage_note: string | null;
+  source: "GENERAL" | "SALE";
+  unit_selling_price_cents: number | null;
+  unit_purchase_cost_cents: number | null;
+  total_value_cents: number | null;
+  sale_id: number | null;
 };
 
 export type StockAdjustmentResult = {
@@ -50,6 +56,12 @@ function validateProductInput(input: ProductInput): void {
   }
   if (!Number.isFinite(input.price) || input.price < 0) {
     throw new Error("Price must be a valid non-negative number.");
+  }
+  if (
+    input.purchaseCost != null &&
+    (!Number.isFinite(input.purchaseCost) || input.purchaseCost < 0)
+  ) {
+    throw new Error("Purchase cost must be a valid non-negative number.");
   }
   if (
     !Number.isSafeInteger(input.quantity) ||
@@ -84,6 +96,8 @@ function toProduct(row: ProductRow): Product {
     name: row.name,
     category: row.category,
     price: row.price,
+    purchaseCost:
+      row.purchase_cost_cents == null ? null : row.purchase_cost_cents / 100,
     quantity: row.quantity,
     lowStockThreshold: row.low_stock_threshold,
   };
@@ -101,6 +115,11 @@ function toStockTransaction(row: StockTransactionRow): StockTransaction {
     createdAt: row.created_at,
     damageReason: row.damage_reason ?? undefined,
     damageNote: row.damage_note ?? undefined,
+    source: row.source ?? "GENERAL",
+    unitSellingPriceCents: row.unit_selling_price_cents ?? undefined,
+    unitPurchaseCostCents: row.unit_purchase_cost_cents ?? undefined,
+    totalValueCents: row.total_value_cents ?? undefined,
+    saleId: row.sale_id == null ? undefined : String(row.sale_id),
   };
 }
 
@@ -135,11 +154,12 @@ export async function createProduct(input: ProductInput): Promise<Product> {
   const timestamp = new Date().toISOString();
   const result = await database.runAsync(
     `INSERT INTO products
-      (name, category, price, quantity, low_stock_threshold, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      (name, category, price, purchase_cost_cents, quantity, low_stock_threshold, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     input.name.trim(),
     input.category.trim(),
     input.price,
+    input.purchaseCost == null ? null : Math.round(input.purchaseCost * 100),
     input.quantity,
     input.lowStockThreshold,
     timestamp,
@@ -179,12 +199,13 @@ export async function updateProduct(
   }
   const result = await database.runAsync(
     `UPDATE products
-     SET name = ?, category = ?, price = ?, quantity = ?,
+     SET name = ?, category = ?, price = ?, purchase_cost_cents = ?, quantity = ?,
          low_stock_threshold = ?, updated_at = ?
      WHERE id = ?`,
     input.name.trim(),
     input.category.trim(),
     input.price,
+    input.purchaseCost == null ? null : Math.round(input.purchaseCost * 100),
     input.quantity,
     input.lowStockThreshold,
     new Date().toISOString(),
@@ -424,13 +445,80 @@ export async function getMonthlyBestSellers(
   return database.getAllAsync<MonthlyBestSeller>(
     `SELECT product_name AS productName, SUM(quantity) AS quantity
      FROM stock_transactions
-     WHERE type = 'OUT' AND created_at >= ? AND created_at < ?
+     WHERE type = 'OUT' AND source = 'SALE' AND created_at >= ? AND created_at < ?
      GROUP BY product_id, product_name
      ORDER BY quantity DESC, productName COLLATE NOCASE ASC
      LIMIT 5`,
     start,
     end,
   );
+}
+
+export type MonthlyFinancialSummary = {
+  revenueCents: number;
+  costCents: number | null;
+  profitCents: number | null;
+  salesQuantity: number;
+  salesTransactions: number;
+  missingCostSales: number;
+};
+
+export type MonthlyRevenuePoint = {
+  month: string;
+  revenueCents: number;
+};
+
+export async function getMonthlyRevenueTrend(
+  endMonth: string,
+): Promise<MonthlyRevenuePoint[]> {
+  const database = await initializeDatabase();
+  const rows = await database.getAllAsync<MonthlyRevenuePoint>(
+    `SELECT substr(purchase_date, 1, 7) AS month,
+            SUM(total_amount_cents) AS revenueCents
+     FROM customer_purchases
+     WHERE purchase_date < ?
+     GROUP BY substr(purchase_date, 1, 7)
+     ORDER BY month DESC
+     LIMIT 6`,
+    endMonth,
+  );
+  return rows.reverse();
+}
+
+export async function getMonthlyFinancialSummary(
+  start: string,
+  end: string,
+): Promise<MonthlyFinancialSummary> {
+  const database = await initializeDatabase();
+  const row = await database.getFirstAsync<{
+    revenue: number | null;
+    cost: number | null;
+    quantity: number | null;
+    transactions: number | null;
+    missing_costs: number;
+  }>(
+    `SELECT
+       COALESCE(SUM(total_amount_cents), 0) AS revenue,
+       CASE WHEN COUNT(*) > 0 AND SUM(CASE WHEN unit_purchase_cost_cents IS NULL THEN 1 ELSE 0 END) = 0
+         THEN SUM(quantity * unit_purchase_cost_cents) ELSE NULL END AS cost,
+       COALESCE(SUM(quantity), 0) AS quantity,
+       COUNT(*) AS transactions,
+       COALESCE(SUM(CASE WHEN unit_purchase_cost_cents IS NULL THEN 1 ELSE 0 END), 0) AS missing_costs
+     FROM customer_purchases
+     WHERE purchase_date >= ? AND purchase_date < ?`,
+    start,
+    end,
+  );
+  const revenueCents = row?.revenue ?? 0;
+  const costCents = row?.cost ?? null;
+  return {
+    revenueCents,
+    costCents,
+    profitCents: costCents == null ? null : revenueCents - costCents,
+    salesQuantity: row?.quantity ?? 0,
+    salesTransactions: row?.transactions ?? 0,
+    missingCostSales: row?.missing_costs ?? 0,
+  };
 }
 
 export async function getAllTransactions(): Promise<StockTransaction[]> {

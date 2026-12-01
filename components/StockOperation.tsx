@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -10,11 +10,13 @@ import {
 } from "@/components/InventoryUI";
 import { useInventory } from "@/context/InventoryContext";
 import { DamageReason } from "@/types/product";
+import { backOrReplace } from "@/utils/navigation";
 
-export default function StockInScreen() {
-  return <StockOperation mode="in" />;
-}
-export function StockOperation({ mode }: { mode: "in" | "out" | "damage" }) {
+export default function StockOperation({
+  mode,
+}: {
+  mode: "in" | "out" | "damage";
+}) {
   const { id } = useLocalSearchParams<{ id: string }>();
   const {
     loading,
@@ -81,7 +83,7 @@ export function StockOperation({ mode }: { mode: "in" | "out" | "damage" }) {
     setSubmitting(true);
     try {
       await adjustStock(product.id, mode === "in" ? value : -value);
-      router.back();
+      backOrReplace("/products");
     } catch (cause) {
       console.error("Unable to update stock", cause);
       setError("Unable to update stock. Please try again.");
@@ -93,7 +95,7 @@ export function StockOperation({ mode }: { mode: "in" | "out" | "damage" }) {
     setSubmitting(true);
     try {
       await recordDamage(product.id, value, reason, note);
-      router.back();
+      backOrReplace("/products");
     } catch (cause) {
       console.error("Unable to record damage", cause);
       setError("Unable to record damage. Please try again.");
