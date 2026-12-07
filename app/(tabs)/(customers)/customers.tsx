@@ -78,6 +78,8 @@ export default function CustomersScreen() {
           }
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
         />
       </SafeAreaView>
     </Screen>

@@ -1,12 +1,14 @@
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
+  Keyboard,
   Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -31,6 +33,7 @@ export default function ProductsScreen() {
   const [sort, setSort] = useState("NAME_ASC");
   const [minimumPrice, setMinimumPrice] = useState("");
   const [maximumPrice, setMaximumPrice] = useState("");
+  const maximumPriceInputRef = useRef<TextInput | null>(null);
   const categories = useMemo(
     () => [
       "All",
@@ -90,6 +93,10 @@ export default function ProductsScreen() {
     setMinimumPrice("");
     setMaximumPrice("");
   };
+  const openCategorySelector = () => {
+    Keyboard.dismiss();
+    setCategorySelectorOpen(true);
+  };
 
   return (
     <Screen>
@@ -117,20 +124,26 @@ export default function ProductsScreen() {
               </Text>
               <SearchBar value={search} onChangeText={setSearch} />
               <View style={styles.priceRow}>
-                <InputField
-                  label="Min price (BDT)"
-                  value={minimumPrice}
-                  onChangeText={setMinimumPrice}
-                  placeholder="0.00"
-                  keyboardType="decimal-pad"
-                />
-                <InputField
-                  label="Max price (BDT)"
-                  value={maximumPrice}
-                  onChangeText={setMaximumPrice}
-                  placeholder="Any"
-                  keyboardType="decimal-pad"
-                />
+                <View style={styles.priceField}>
+                  <InputField
+                    label="Min price (BDT)"
+                    value={minimumPrice}
+                    onChangeText={setMinimumPrice}
+                    placeholder="0.00"
+                    keyboardType="decimal-pad"
+                    nextInputRef={maximumPriceInputRef}
+                  />
+                </View>
+                <View style={styles.priceField}>
+                  <InputField
+                    label="Max price (BDT)"
+                    value={maximumPrice}
+                    onChangeText={setMaximumPrice}
+                    placeholder="Any"
+                    keyboardType="decimal-pad"
+                    inputRef={maximumPriceInputRef}
+                  />
+                </View>
               </View>
               <View style={styles.filterRow}>
                 {[
@@ -154,7 +167,7 @@ export default function ProductsScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Category: ${category}`}
-                onPress={() => setCategorySelectorOpen(true)}
+                onPress={openCategorySelector}
                 style={styles.categorySelector}
               >
                 <Text
@@ -202,6 +215,8 @@ export default function ProductsScreen() {
           }
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
           ListFooterComponent={
             <PrimaryButton
               title="Add Product"
@@ -215,16 +230,20 @@ export default function ProductsScreen() {
           animationType="fade"
           onRequestClose={() => setCategorySelectorOpen(false)}
         >
-          <Pressable
-            style={styles.categoryModalBackdrop}
-            onPress={() => setCategorySelectorOpen(false)}
-          >
+          <View style={styles.categoryModalBackdrop}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close category selector"
+              style={StyleSheet.absoluteFill}
+              onPress={() => setCategorySelectorOpen(false)}
+            />
             <View style={styles.categoryModalCard}>
               <Text style={styles.categoryModalTitle}>Select category</Text>
               <ScrollView
                 bounces={false}
                 showsVerticalScrollIndicator
                 style={styles.categoryModalScroll}
+                keyboardShouldPersistTaps="handled"
               >
                 {categories.map((value) => (
                   <Pressable
@@ -255,7 +274,7 @@ export default function ProductsScreen() {
                 ))}
               </ScrollView>
             </View>
-          </Pressable>
+          </View>
         </Modal>
       </SafeAreaView>
     </Screen>
@@ -287,6 +306,7 @@ const styles = StyleSheet.create({
   filterText: { color: colors.ink, fontSize: 12, fontWeight: "700" },
   activeFilterText: { color: "#FFFFFF" },
   priceRow: { flexDirection: "row", gap: 8 },
+  priceField: { flex: 1, minWidth: 0 },
   dropdownLabel: {
     color: colors.ink,
     fontSize: 14,

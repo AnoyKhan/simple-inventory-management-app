@@ -1,7 +1,13 @@
-import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from "react-native";
+import { useRef, useState } from "react";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+} from "react-native";
 
-import { InputField, PrimaryButton } from "@/components/InventoryUI";
+import { FormError, InputField, PrimaryButton } from "@/components/InventoryUI";
 import { CustomerInput } from "@/types/customer";
 
 export default function CustomerForm({
@@ -23,6 +29,9 @@ export default function CustomerForm({
   });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const phoneInputRef = useRef<TextInput | null>(null);
+  const addressInputRef = useRef<TextInput | null>(null);
+  const emailInputRef = useRef<TextInput | null>(null);
   const update = (key: keyof CustomerInput, value: string) =>
     setValues((current) => ({ ...current, [key]: value }));
   const submit = async () => {
@@ -48,15 +57,22 @@ export default function CustomerForm({
   };
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior={Platform.OS === "android" ? "height" : undefined}
       style={styles.container}
     >
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets
+      >
         <InputField
           label="Full Name"
           value={values.fullName}
           onChangeText={(value) => update("fullName", value)}
           placeholder="e.g. Alex Johnson"
+          nextInputRef={phoneInputRef}
         />
         <InputField
           label="Phone Number"
@@ -64,12 +80,16 @@ export default function CustomerForm({
           onChangeText={(value) => update("phone", value)}
           placeholder="e.g. 555-0100"
           keyboardType="phone-pad"
+          inputRef={phoneInputRef}
+          nextInputRef={addressInputRef}
         />
         <InputField
           label="Address (optional)"
           value={values.address}
           onChangeText={(value) => update("address", value)}
           placeholder="Street address"
+          inputRef={addressInputRef}
+          nextInputRef={emailInputRef}
         />
         <InputField
           label="Email (optional)"
@@ -78,8 +98,9 @@ export default function CustomerForm({
           placeholder="name@example.com"
           keyboardType="email-address"
           autoCapitalize="none"
+          inputRef={emailInputRef}
         />
-        <InputField label="" error={error} editable={false} style={styles.hidden} />
+        <FormError message={error} />
         <PrimaryButton title={saving ? "Saving..." : submitLabel} onPress={submit} disabled={saving} />
         <PrimaryButton title="Cancel" onPress={onCancel} secondary disabled={saving} />
       </ScrollView>
@@ -89,6 +110,6 @@ export default function CustomerForm({
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { gap: 4, paddingBottom: 30, paddingTop: 18 },
-  hidden: { backgroundColor: "transparent", borderWidth: 0, height: 18, padding: 0 },
+  scroll: { flex: 1 },
+  content: { flexGrow: 1, gap: 4, paddingBottom: 30, paddingTop: 18 },
 });

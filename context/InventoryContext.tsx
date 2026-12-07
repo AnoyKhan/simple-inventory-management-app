@@ -5,6 +5,7 @@ import {
     useEffect,
     useMemo,
     useState,
+    useRef,
 } from "react";
 
 import { initializeDatabase } from "@/database/database";
@@ -20,6 +21,8 @@ import {
     getMonthlyRevenueTrend,
     MonthlyRevenuePoint,
     recordDamage,
+    recordStockOut,
+    getProductPurchaseCostCents,
     getProducts,
     updateProduct,
 } from "@/database/productRepository";
@@ -58,6 +61,14 @@ type InventoryContextValue = {
   updateProduct: (id: string, input: ProductInput) => Promise<void>;
   deleteProduct: (id: string) => Promise<void>;
   adjustStock: (id: string, amount: number) => Promise<void>;
+  recordStockOut: (
+    id: string,
+    quantity: number,
+    unitSellingPriceCents: number,
+    expectedPurchaseCostCents: number,
+    confirmLoss: boolean,
+  ) => Promise<void>;
+  getProductPurchaseCostCents: (id: string) => Promise<number | null>;
   recordDamage: (id: string, quantity: number, reason: DamageReason, note?: string) => Promise<void>;
   getMonthlyBestSellers: (start: string, end: string) => Promise<MonthlyBestSeller[]>;
   getMonthlyFinancialSummary: (
@@ -102,8 +113,10 @@ export function InventoryProvider({ children }: PropsWithChildren) {
   const [error, setError] = useState<string | null>(null);
   const [financialRevision, setFinancialRevision] = useState(0);
   const [salesRevision, setSalesRevision] = useState(0);
+  const inventoryMutationRevision = useRef(0);
 
   const refreshProducts = async (showLoading = true) => {
+    const revisionAtStart = inventoryMutationRevision.current;
     if (showLoading) setLoading(true);
     try {
       await initializeDatabase();
@@ -112,9 +125,23 @@ export function InventoryProvider({ children }: PropsWithChildren) {
         getAllTransactions(),
         getCustomers(),
       ]);
-      setProducts(loadedProducts);
-      setTransactions(loadedTransactions);
-      setCustomers(loadedCustomers);
+      if (revisionAtStart === inventoryMutationRevision.current) {
+        setProducts(loadedProducts);
+        setCustomers(loadedCustomers);
+      }
+      setTransactions((current) => {
+        const merged = new Map(
+          [...loadedTransactions, ...current].map((transaction) => [
+            transaction.id,
+            transaction,
+          ]),
+        );
+        return [...merged.values()].sort(
+          (a, b) =>
+            b.createdAt.localeCompare(a.createdAt) ||
+            Number(b.id) - Number(a.id),
+        );
+      });
       setError(null);
     } catch (cause) {
       console.error("Unable to load inventory", cause);
@@ -160,13 +187,40 @@ export function InventoryProvider({ children }: PropsWithChildren) {
           throw new Error("Product not found.");
         }
         const adjustment = await adjustStockAndCreateTransaction(id, amount);
+        inventoryMutationRevision.current += 1;
         setProducts((current) =>
           current.map((item) => (item.id === id ? adjustment.product : item)),
         );
         setTransactions((current) => [adjustment.transaction, ...current]);
       },
+      recordStockOut: async (
+        id,
+        quantity,
+        unitSellingPriceCents,
+        expectedPurchaseCostCents,
+        confirmLoss,
+      ) => {
+        const adjustment = await recordStockOut(
+          id,
+          quantity,
+          unitSellingPriceCents,
+          expectedPurchaseCostCents,
+          confirmLoss,
+        );
+        inventoryMutationRevision.current += 1;
+        setFinancialRevision((current) => current + 1);
+        setSalesRevision((current) => current + 1);
+        setProducts((current) =>
+          current.map((item) =>
+            item.id === id ? adjustment.product : item,
+          ),
+        );
+        setTransactions((current) => [adjustment.transaction, ...current]);
+      },
+      getProductPurchaseCostCents,
       recordDamage: async (id, quantity, reason, note) => {
         const adjustment = await recordDamage(id, quantity, reason, note);
+        inventoryMutationRevision.current += 1;
         setProducts((current) =>
           current.map((item) => (item.id === id ? adjustment.product : item)),
         );
@@ -199,6 +253,7 @@ export function InventoryProvider({ children }: PropsWithChildren) {
       getCustomerPayments,
       createCustomerSale: async (input) => {
         const purchase = await createCustomerSale(input);
+        inventoryMutationRevision.current += 1;
         setFinancialRevision((current) => current + 1);
         setSalesRevision((current) => current + 1);
         await refreshProducts(false);
@@ -210,6 +265,7 @@ export function InventoryProvider({ children }: PropsWithChildren) {
           purchaseId,
           amountCents,
         );
+        inventoryMutationRevision.current += 1;
         setFinancialRevision((current) => current + 1);
         await refreshProducts(false);
         return purchase;
@@ -230,7 +286,15 @@ export function InventoryProvider({ children }: PropsWithChildren) {
             ? "Low Stock"
             : "In Stock",
     }),
-    [customers, error, financialRevision, loading, products, salesRevision, transactions],
+    [
+      customers,
+      error,
+      financialRevision,
+      loading,
+      products,
+      salesRevision,
+      transactions,
+    ],
   );
 
   return (

@@ -1,9 +1,13 @@
 import { useLocalSearchParams } from "expo-router";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   FlatList,
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
   Pressable,
+  Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -16,7 +20,11 @@ import TransactionCard from "@/components/TransactionCard";
 import { useInventory } from "@/context/InventoryContext";
 import { StockTransactionType } from "@/types/product";
 
-type Filter = "ALL" | StockTransactionType;
+type Filter =
+  | "ALL"
+  | "CUSTOMER_SALE"
+  | "DIRECT_SALE"
+  | StockTransactionType;
 type DateFilter =
   | "ALL"
   | "TODAY"
@@ -56,6 +64,7 @@ export default function TransactionsScreen() {
   const [appliedStart, setAppliedStart] = useState("");
   const [appliedEnd, setAppliedEnd] = useState("");
   const [customError, setCustomError] = useState("");
+  const customEndInputRef = useRef<TextInput | null>(null);
   const filteredTransactions = useMemo(
     () => {
       const now = new Date();
@@ -69,7 +78,24 @@ export default function TransactionsScreen() {
 
       return transactions.filter((transaction) => {
         if (productId && transaction.productId !== productId) return false;
-        if (filter !== "ALL" && transaction.type !== filter) return false;
+        if (filter === "CUSTOMER_SALE") {
+          if (transaction.type !== "OUT" || transaction.source !== "SALE") {
+            return false;
+          }
+        } else if (filter === "DIRECT_SALE") {
+          if (
+            transaction.type !== "OUT" ||
+            transaction.source !== "DIRECT_STOCK_OUT"
+          ) {
+            return false;
+          }
+        } else if (filter === "OUT") {
+          if (transaction.type !== "OUT" || transaction.source !== "GENERAL") {
+            return false;
+          }
+        } else if (filter !== "ALL" && transaction.type !== filter) {
+          return false;
+        }
         if (
           search.trim() &&
           !transaction.productName
@@ -145,6 +171,8 @@ export default function TransactionsScreen() {
                 <FilterButton label="All" active={filter === "ALL"} onPress={() => setFilter("ALL")} />
                 <FilterButton label="Stock In" active={filter === "IN"} onPress={() => setFilter("IN")} />
                 <FilterButton label="Stock Out" active={filter === "OUT"} onPress={() => setFilter("OUT")} />
+                <FilterButton label="Customer Sale" active={filter === "CUSTOMER_SALE"} onPress={() => setFilter("CUSTOMER_SALE")} />
+                <FilterButton label="Direct Sale" active={filter === "DIRECT_SALE"} onPress={() => setFilter("DIRECT_SALE")} />
                 <FilterButton label="Damage" active={filter === "DAMAGE"} onPress={() => setFilter("DAMAGE")} />
               </View>
               <Text style={styles.filterLabel}>Date Range</Text>
@@ -156,7 +184,10 @@ export default function TransactionsScreen() {
                 <FilterButton
                   label={dateFilter === "CUSTOM" ? `${appliedStart} – ${appliedEnd}` : "Custom"}
                   active={dateFilter === "CUSTOM"}
-                  onPress={() => setCustomOpen(true)}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setCustomOpen(true);
+                  }}
                 />
               </View>
               <Pressable accessibilityRole="button" onPress={resetFilters} style={styles.resetButton}>
@@ -182,6 +213,7 @@ export default function TransactionsScreen() {
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
         />
       </SafeAreaView>
       <Modal
@@ -190,33 +222,65 @@ export default function TransactionsScreen() {
         animationType="fade"
         onRequestClose={() => setCustomOpen(false)}
       >
-        <Pressable style={styles.modalBackdrop} onPress={() => setCustomOpen(false)}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Custom date range</Text>
-            <Text style={styles.inputLabel}>Start date</Text>
-            <TextInput
-              value={customStart}
-              onChangeText={setCustomStart}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={colors.muted}
-              style={styles.dateInput}
-              autoCapitalize="none"
-            />
-            <Text style={styles.inputLabel}>End date</Text>
-            <TextInput
-              value={customEnd}
-              onChangeText={setCustomEnd}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={colors.muted}
-              style={styles.dateInput}
-              autoCapitalize="none"
-            />
-            {customError ? <Text style={styles.modalError}>{customError}</Text> : null}
-            <Pressable accessibilityRole="button" onPress={applyCustomDates} style={styles.applyButton}>
-              <Text style={styles.applyText}>Apply Range</Text>
-            </Pressable>
-          </View>
-        </Pressable>
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close custom date range"
+            onPress={() => setCustomOpen(false)}
+            style={StyleSheet.absoluteFill}
+          />
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            pointerEvents="box-none"
+            style={styles.modalKeyboard}
+          >
+            <ScrollView
+              contentContainerStyle={styles.modalScrollContent}
+              keyboardDismissMode="interactive"
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              style={styles.modalScroll}
+            >
+              <View style={styles.modalCard}>
+                <Text style={styles.modalTitle}>Custom date range</Text>
+                <Text style={styles.inputLabel}>Start date</Text>
+                <TextInput
+                  value={customStart}
+                  onChangeText={setCustomStart}
+                  placeholder="YYYY-MM-DD"
+                  placeholderTextColor={colors.muted}
+                  style={styles.dateInput}
+                  autoCapitalize="none"
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => customEndInputRef.current?.focus()}
+                />
+                <Text style={styles.inputLabel}>End date</Text>
+                <TextInput
+                  value={customEnd}
+                  onChangeText={setCustomEnd}
+                  placeholder="YYYY-MM-DD"
+                  placeholderTextColor={colors.muted}
+                  style={styles.dateInput}
+                  autoCapitalize="none"
+                  ref={customEndInputRef}
+                  returnKeyType="done"
+                  submitBehavior="blurAndSubmit"
+                />
+                {customError ? (
+                  <Text style={styles.modalError}>{customError}</Text>
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={applyCustomDates}
+                  style={styles.applyButton}
+                >
+                  <Text style={styles.applyText}>Apply Range</Text>
+                </Pressable>
+              </View>
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </View>
       </Modal>
     </Screen>
   );
@@ -288,9 +352,11 @@ const styles = StyleSheet.create({
   modalBackdrop: {
     backgroundColor: "rgba(0,0,0,0.35)",
     flex: 1,
-    justifyContent: "center",
     paddingHorizontal: 24,
   },
+  modalKeyboard: { alignItems: "center", flex: 1, justifyContent: "center" },
+  modalScroll: { flexGrow: 0, maxHeight: "100%", width: "100%" },
+  modalScrollContent: { paddingVertical: 12 },
   modalCard: {
     backgroundColor: colors.surface,
     borderRadius: 16,

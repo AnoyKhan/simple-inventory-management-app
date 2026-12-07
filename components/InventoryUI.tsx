@@ -1,4 +1,4 @@
-import { PropsWithChildren } from "react";
+import { PropsWithChildren, RefObject } from "react";
 import {
     Pressable,
     StyleSheet,
@@ -179,6 +179,8 @@ export function SearchBar({
       placeholderTextColor={colors.muted}
       style={styles.search}
       autoCapitalize="none"
+      returnKeyType="search"
+      submitBehavior="blurAndSubmit"
     />
   );
 }
@@ -186,19 +188,43 @@ export function SearchBar({
 export function InputField({
   label,
   error,
+  inputRef,
+  nextInputRef,
+  onSubmitEditing,
+  returnKeyType,
+  submitBehavior,
   ...props
-}: TextInputProps & { label: string; error?: string }) {
+}: TextInputProps & {
+  label: string;
+  error?: string;
+  inputRef?: RefObject<TextInput | null>;
+  nextInputRef?: RefObject<TextInput | null>;
+}) {
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
       <TextInput
         {...props}
+        ref={inputRef}
+        returnKeyType={nextInputRef ? "next" : returnKeyType ?? "done"}
+        submitBehavior={
+          submitBehavior ?? (nextInputRef ? "submit" : "blurAndSubmit")
+        }
+        onSubmitEditing={(event) => {
+          onSubmitEditing?.(event);
+          nextInputRef?.current?.focus();
+        }}
         style={styles.input}
         placeholderTextColor={colors.muted}
       />
       <Text style={styles.error}>{error ?? " "}</Text>
     </View>
   );
+}
+
+export function FormError({ message }: { message: string }) {
+  if (!message) return null;
+  return <Text style={styles.error}>{message}</Text>;
 }
 
 export function EmptyState({ message }: { message: string }) {
@@ -247,7 +273,6 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 110,
     padding: 14,
-    marginRight: 8,
   },
   statAccent: { borderRadius: 4, height: 5, marginBottom: 14, width: 28 },
   statLabel: { color: colors.muted, fontSize: 12, marginBottom: 5 },

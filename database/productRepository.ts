@@ -30,7 +30,7 @@ type StockTransactionRow = {
   created_at: string;
   damage_reason: DamageReason | null;
   damage_note: string | null;
-  source: "GENERAL" | "SALE";
+  source: "GENERAL" | "SALE" | "DIRECT_STOCK_OUT";
   unit_selling_price_cents: number | null;
   unit_purchase_cost_cents: number | null;
   total_value_cents: number | null;
@@ -139,6 +139,18 @@ export async function getProductById(id: string): Promise<Product | undefined> {
     numericId,
   );
   return row ? toProduct(row) : undefined;
+}
+
+export async function getProductPurchaseCostCents(
+  id: string,
+): Promise<number | null> {
+  const database = await initializeDatabase();
+  const numericId = parseProductId(id);
+  const row = await database.getFirstAsync<{
+    purchase_cost_cents: number | null;
+  }>("SELECT purchase_cost_cents FROM products WHERE id = ?", numericId);
+  if (!row) throw new Error("Product not found.");
+  return row.purchase_cost_cents;
 }
 
 export async function createProduct(input: ProductInput): Promise<Product> {
@@ -367,6 +379,112 @@ export async function adjustStockAndCreateTransaction(
   return adjustment;
 }
 
+export async function recordStockOut(
+  id: string,
+  quantity: number,
+  unitSellingPriceCents: number,
+  expectedPurchaseCostCents: number,
+  confirmLoss: boolean,
+): Promise<StockAdjustmentResult> {
+  const database = await initializeDatabase();
+  const numericId = parseProductId(id);
+  if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+    throw new Error("Stock-out quantity must be a positive whole number.");
+  }
+  if (
+    !Number.isSafeInteger(unitSellingPriceCents) ||
+    unitSellingPriceCents < 0
+  ) {
+    throw new Error("Stock-out price must be a valid non-negative amount.");
+  }
+  if (
+    !Number.isSafeInteger(expectedPurchaseCostCents) ||
+    expectedPurchaseCostCents < 0
+  ) {
+    throw new Error("Product purchase cost is invalid.");
+  }
+  const totalValueCents = quantity * unitSellingPriceCents;
+  if (!Number.isSafeInteger(totalValueCents)) {
+    throw new Error("Stock-out total is too large.");
+  }
+
+  let adjustment: StockAdjustmentResult | undefined;
+  await database.withTransactionAsync(async () => {
+    const row = await database.getFirstAsync<ProductRow>(
+      "SELECT * FROM products WHERE id = ?",
+      numericId,
+    );
+    if (!row) throw new Error("Product not found.");
+    if (row.purchase_cost_cents == null) {
+      throw new Error(
+        "Update the product's purchase cost before recording a Direct Stock Out.",
+      );
+    }
+    if (row.purchase_cost_cents !== expectedPurchaseCostCents) {
+      throw new Error(
+        "The product's purchase cost changed. Review the sale and try again.",
+      );
+    }
+    if (row.purchase_cost_cents > unitSellingPriceCents && !confirmLoss) {
+      throw new Error(
+        "Confirm the loss-making sale before recording Direct Stock Out.",
+      );
+    }
+    if (!Number.isSafeInteger(quantity * row.purchase_cost_cents)) {
+      throw new Error("Stock-out purchase cost is too large.");
+    }
+    if (quantity > row.quantity) {
+      throw new Error("Stock-out quantity cannot exceed current stock.");
+    }
+
+    const newQuantity = row.quantity - quantity;
+    const timestamp = new Date().toISOString();
+    const updateResult = await database.runAsync(
+      "UPDATE products SET quantity = ?, updated_at = ? WHERE id = ?",
+      newQuantity,
+      timestamp,
+      numericId,
+    );
+    if (updateResult.changes === 0) throw new Error("Product not found.");
+
+    const transactionResult = await database.runAsync(
+      `INSERT INTO stock_transactions
+        (product_id, product_name, type, quantity, previous_quantity,
+         new_quantity, created_at, source, unit_selling_price_cents,
+         unit_purchase_cost_cents, total_value_cents)
+       VALUES (?, ?, 'OUT', ?, ?, ?, ?, 'DIRECT_STOCK_OUT', ?, ?, ?)`,
+      row.id,
+      row.name,
+      quantity,
+      row.quantity,
+      newQuantity,
+      timestamp,
+      unitSellingPriceCents,
+      row.purchase_cost_cents,
+      totalValueCents,
+    );
+    const transactionRow = await database.getFirstAsync<StockTransactionRow>(
+      "SELECT * FROM stock_transactions WHERE id = ?",
+      transactionResult.lastInsertRowId,
+    );
+    if (!transactionRow) {
+      throw new Error("The stock-out transaction could not be recorded.");
+    }
+
+    adjustment = {
+      product: toProduct({
+        ...row,
+        quantity: newQuantity,
+        updated_at: timestamp,
+      }),
+      transaction: toStockTransaction(transactionRow),
+    };
+  });
+
+  if (!adjustment) throw new Error("The stock-out could not be completed.");
+  return adjustment;
+}
+
 export async function recordDamage(
   id: string,
   quantity: number,
@@ -445,7 +563,8 @@ export async function getMonthlyBestSellers(
   return database.getAllAsync<MonthlyBestSeller>(
     `SELECT product_name AS productName, SUM(quantity) AS quantity
      FROM stock_transactions
-     WHERE type = 'OUT' AND source = 'SALE' AND created_at >= ? AND created_at < ?
+     WHERE type = 'OUT' AND source IN ('SALE', 'DIRECT_STOCK_OUT')
+       AND created_at >= ? AND created_at < ?
      GROUP BY product_id, product_name
      ORDER BY quantity DESC, productName COLLATE NOCASE ASC
      LIMIT 5`,
@@ -473,11 +592,20 @@ export async function getMonthlyRevenueTrend(
 ): Promise<MonthlyRevenuePoint[]> {
   const database = await initializeDatabase();
   const rows = await database.getAllAsync<MonthlyRevenuePoint>(
-    `SELECT substr(purchase_date, 1, 7) AS month,
-            SUM(total_amount_cents) AS revenueCents
-     FROM customer_purchases
-     WHERE purchase_date < ?
-     GROUP BY substr(purchase_date, 1, 7)
+    `SELECT substr(sale_date, 1, 7) AS month,
+            SUM(revenue_cents) AS revenueCents
+     FROM (
+       SELECT purchase_date AS sale_date,
+              total_amount_cents AS revenue_cents
+       FROM customer_purchases
+       UNION ALL
+       SELECT created_at AS sale_date,
+              total_value_cents AS revenue_cents
+       FROM stock_transactions
+       WHERE type = 'OUT' AND source = 'DIRECT_STOCK_OUT'
+     )
+     WHERE sale_date < ?
+     GROUP BY substr(sale_date, 1, 7)
      ORDER BY month DESC
      LIMIT 6`,
     endMonth,
@@ -497,15 +625,30 @@ export async function getMonthlyFinancialSummary(
     transactions: number | null;
     missing_costs: number;
   }>(
-    `SELECT
-       COALESCE(SUM(total_amount_cents), 0) AS revenue,
-       CASE WHEN COUNT(*) > 0 AND SUM(CASE WHEN unit_purchase_cost_cents IS NULL THEN 1 ELSE 0 END) = 0
-         THEN SUM(quantity * unit_purchase_cost_cents) ELSE NULL END AS cost,
+    `WITH sales AS (
+       SELECT quantity,
+              total_amount_cents AS revenue_cents,
+              unit_purchase_cost_cents AS unit_cost_cents
+       FROM customer_purchases
+       WHERE purchase_date >= ? AND purchase_date < ?
+       UNION ALL
+       SELECT quantity,
+              total_value_cents AS revenue_cents,
+              unit_purchase_cost_cents AS unit_cost_cents
+       FROM stock_transactions
+       WHERE type = 'OUT' AND source = 'DIRECT_STOCK_OUT'
+         AND created_at >= ? AND created_at < ?
+     )
+     SELECT
+       COALESCE(SUM(revenue_cents), 0) AS revenue,
+       CASE WHEN COUNT(*) > 0 AND SUM(CASE WHEN unit_cost_cents IS NULL THEN 1 ELSE 0 END) = 0
+         THEN SUM(quantity * unit_cost_cents) ELSE NULL END AS cost,
        COALESCE(SUM(quantity), 0) AS quantity,
        COUNT(*) AS transactions,
-       COALESCE(SUM(CASE WHEN unit_purchase_cost_cents IS NULL THEN 1 ELSE 0 END), 0) AS missing_costs
-     FROM customer_purchases
-     WHERE purchase_date >= ? AND purchase_date < ?`,
+       COALESCE(SUM(CASE WHEN unit_cost_cents IS NULL THEN 1 ELSE 0 END), 0) AS missing_costs
+     FROM sales`,
+    start,
+    end,
     start,
     end,
   );

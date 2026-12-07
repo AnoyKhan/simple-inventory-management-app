@@ -1,8 +1,14 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { StyleSheet, Text } from "react-native";
+import { ScrollView, StyleSheet, Text } from "react-native";
 
-import { InputField, PrimaryButton, Screen, colors } from "@/components/InventoryUI";
+import {
+  FormError,
+  InputField,
+  PrimaryButton,
+  Screen,
+  colors,
+} from "@/components/InventoryUI";
 import { useInventory } from "@/context/InventoryContext";
 import { formatBdtFromCents } from "@/utils/currency";
 
@@ -41,18 +47,28 @@ export default function CustomerPaymentScreen() {
   };
   return (
     <Screen>
-      <Text style={styles.title}>Record Payment</Text>
-      <Text style={styles.due}>
-        Remaining due: {dueCents == null ? "Loading..." : formatBdtFromCents(dueCents)}
-      </Text>
-      <InputField label="Payment Amount (BDT)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
-      <InputField label="" error={error} editable={false} />
-      <PrimaryButton title={saving ? "Saving..." : "Save Payment"} onPress={submit} disabled={saving || dueCents == null} />
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets
+      >
+        <Text style={styles.title}>Record Payment</Text>
+        <Text style={styles.due}>
+          Remaining due: {dueCents == null ? "Loading..." : formatBdtFromCents(dueCents)}
+        </Text>
+        <InputField label="Payment Amount (BDT)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
+        <FormError message={error} />
+        <PrimaryButton title={saving ? "Saving..." : "Save Payment"} onPress={submit} disabled={saving || dueCents == null} />
+      </ScrollView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  scroll: { flex: 1 },
+  content: { flexGrow: 1, paddingBottom: 24 },
   title: { color: colors.ink, fontSize: 28, fontWeight: "800", paddingTop: 24 },
   due: { color: colors.warning, fontSize: 16, fontWeight: "700", marginBottom: 20, marginTop: 10 },
 });

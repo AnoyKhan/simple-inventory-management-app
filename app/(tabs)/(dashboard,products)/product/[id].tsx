@@ -1,6 +1,14 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useRef, useState } from "react";
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 
 import {
   PrimaryButton,
@@ -30,6 +38,7 @@ export default function ProductDetailsScreen() {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [oldestFirst, setOldestFirst] = useState(false);
+  const toDateInputRef = useRef<TextInput | null>(null);
   if (loading)
     return (
       <Screen>
@@ -67,7 +76,13 @@ export default function ProductDetailsScreen() {
   const recentTransactions = filteredTransactions.slice(0, 5);
   return (
     <Screen>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets
+      >
         <View style={styles.hero}>
           <View style={styles.icon}>
             <Text style={styles.iconText}>{product.name.charAt(0)}</Text>
@@ -95,81 +110,6 @@ export default function ProductDetailsScreen() {
             value={`${product.lowStockThreshold} units`}
           />
         </View>
-        <View style={styles.transactionsHeader}>
-          <SectionTitle>Recent Transactions</SectionTitle>
-          <Text
-            style={styles.historyLink}
-            onPress={() =>
-              router.push({
-                pathname: "/transactions",
-                params: { productId: product.id },
-              })
-            }
-          >
-            View All History
-          </Text>
-        </View>
-        <View style={styles.filterRow}>
-          {[
-            ["ALL", "All"],
-            ["IN", "Stock In"],
-            ["OUT", "Stock Out"],
-            ["DAMAGE", "Damage"],
-          ].map(([value, label]) => (
-            <Pressable
-              key={value}
-              onPress={() => setTransactionFilter(value as typeof transactionFilter)}
-              style={[styles.filter, transactionFilter === value && styles.activeFilter]}
-            >
-              <Text style={[styles.filterText, transactionFilter === value && styles.activeFilterText]}>
-                {label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-        <View style={styles.dateRow}>
-          <InputField
-            label="From (YYYY-MM-DD)"
-            value={fromDate}
-            onChangeText={setFromDate}
-            placeholder="Optional"
-          />
-          <InputField
-            label="To (YYYY-MM-DD)"
-            value={toDate}
-            onChangeText={setToDate}
-            placeholder="Optional"
-          />
-        </View>
-        <View style={styles.filterActions}>
-          <PrimaryButton
-            title={oldestFirst ? "Oldest first" : "Newest first"}
-            onPress={() => setOldestFirst((value) => !value)}
-            secondary
-          />
-          <PrimaryButton
-            title="Clear"
-            onPress={() => {
-              setTransactionFilter("ALL");
-              setFromDate("");
-              setToDate("");
-              setOldestFirst(false);
-            }}
-            secondary
-          />
-        </View>
-        <Text style={styles.count}>
-          {filteredTransactions.length} matching transaction
-          {filteredTransactions.length === 1 ? "" : "s"}
-          {filteredTransactions.length > 5 ? " · Showing the 5 most recent" : ""}
-        </Text>
-        {recentTransactions.length > 0 ? (
-          recentTransactions.map((transaction) => (
-            <TransactionCard key={transaction.id} transaction={transaction} />
-          ))
-        ) : (
-          <Text style={styles.noTransactions}>No transactions yet.</Text>
-        )}
         <PrimaryButton
           title="Edit Product"
           onPress={() => router.push(`/edit/${product.id}`)}
@@ -228,6 +168,87 @@ export default function ProductDetailsScreen() {
           }
           danger
         />
+        <View style={styles.transactionsHeader}>
+          <SectionTitle>Recent Transactions</SectionTitle>
+          <Text
+            style={styles.historyLink}
+            onPress={() =>
+              router.push({
+                pathname: "/transactions",
+                params: { productId: product.id },
+              })
+            }
+          >
+            View All History
+          </Text>
+        </View>
+        <View style={styles.filterRow}>
+          {[
+            ["ALL", "All"],
+            ["IN", "Stock In"],
+            ["OUT", "Stock Out"],
+            ["DAMAGE", "Damage"],
+          ].map(([value, label]) => (
+            <Pressable
+              key={value}
+              onPress={() => setTransactionFilter(value as typeof transactionFilter)}
+              style={[styles.filter, transactionFilter === value && styles.activeFilter]}
+            >
+              <Text style={[styles.filterText, transactionFilter === value && styles.activeFilterText]}>
+                {label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={styles.dateRow}>
+          <View style={styles.dateField}>
+            <InputField
+              label="From (YYYY-MM-DD)"
+              value={fromDate}
+              onChangeText={setFromDate}
+              placeholder="Optional"
+              nextInputRef={toDateInputRef}
+            />
+          </View>
+          <View style={styles.dateField}>
+            <InputField
+              label="To (YYYY-MM-DD)"
+              value={toDate}
+              onChangeText={setToDate}
+              placeholder="Optional"
+              inputRef={toDateInputRef}
+            />
+          </View>
+        </View>
+        <View style={styles.filterActions}>
+          <PrimaryButton
+            title={oldestFirst ? "Oldest first" : "Newest first"}
+            onPress={() => setOldestFirst((value) => !value)}
+            secondary
+          />
+          <PrimaryButton
+            title="Clear"
+            onPress={() => {
+              setTransactionFilter("ALL");
+              setFromDate("");
+              setToDate("");
+              setOldestFirst(false);
+            }}
+            secondary
+          />
+        </View>
+        <Text style={styles.count}>
+          {filteredTransactions.length} matching transaction
+          {filteredTransactions.length === 1 ? "" : "s"}
+          {filteredTransactions.length > 5 ? " · Showing the 5 most recent" : ""}
+        </Text>
+        {recentTransactions.length > 0 ? (
+          recentTransactions.map((transaction) => (
+            <TransactionCard key={transaction.id} transaction={transaction} />
+          ))
+        ) : (
+          <Text style={styles.noTransactions}>No transactions yet.</Text>
+        )}
       </ScrollView>
     </Screen>
   );
@@ -241,7 +262,8 @@ function Detail({ label, value }: { label: string; value: string }) {
   );
 }
 const styles = StyleSheet.create({
-  content: { paddingBottom: 30, paddingTop: 22 },
+  scroll: { flex: 1 },
+  content: { flexGrow: 1, paddingBottom: 30, paddingTop: 22 },
   hero: {
     alignItems: "center",
     backgroundColor: colors.surface,
@@ -301,6 +323,7 @@ const styles = StyleSheet.create({
   filterText: { color: colors.ink, fontSize: 12, fontWeight: "700" },
   activeFilterText: { color: "#FFFFFF" },
   dateRow: { flexDirection: "row", gap: 8 },
+  dateField: { flex: 1, minWidth: 0 },
   filterActions: { flexDirection: "row", gap: 8, marginBottom: 8 },
   count: { color: colors.muted, fontSize: 13, marginBottom: 10 },
   missing: { color: colors.ink, fontSize: 18, paddingTop: 30 },

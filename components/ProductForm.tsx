@@ -1,12 +1,14 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
     KeyboardAvoidingView,
+    Keyboard,
     Modal,
     Platform,
     Pressable,
     ScrollView,
     StyleSheet,
     Text,
+    TextInput,
     View,
 } from "react-native";
 
@@ -41,8 +43,16 @@ export default function ProductForm({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [categoryOpen, setCategoryOpen] = useState(false);
+  const priceInputRef = useRef<TextInput | null>(null);
+  const purchaseCostInputRef = useRef<TextInput | null>(null);
+  const quantityInputRef = useRef<TextInput | null>(null);
+  const thresholdInputRef = useRef<TextInput | null>(null);
   const update = (key: keyof FormValues, value: string) =>
     setValues((current) => ({ ...current, [key]: value }));
+  const openCategorySelector = () => {
+    Keyboard.dismiss();
+    setCategoryOpen(true);
+  };
   const submit = async () => {
     if (saving) return;
     const price = Number(values.price);
@@ -85,8 +95,7 @@ export default function ProductForm({
   };
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      keyboardVerticalOffset={Platform.OS === "ios" ? 64 : 0}
+      behavior={Platform.OS === "android" ? "height" : undefined}
       style={styles.keyboard}
     >
       <ScrollView
@@ -102,11 +111,13 @@ export default function ProductForm({
           value={values.name}
           onChangeText={(value) => update("name", value)}
           placeholder="e.g. Wireless Mouse"
+          returnKeyType="next"
+          onSubmitEditing={openCategorySelector}
         />
         <Text style={styles.label}>Category</Text>
         <Pressable
           accessibilityRole="button"
-          onPress={() => setCategoryOpen(true)}
+          onPress={openCategorySelector}
           style={styles.select}
         >
           <Text style={values.category ? styles.selectText : styles.placeholder}>
@@ -122,6 +133,8 @@ export default function ProductForm({
           onChangeText={(value) => update("price", value)}
           placeholder="0.00"
           keyboardType="decimal-pad"
+          inputRef={priceInputRef}
+          nextInputRef={purchaseCostInputRef}
         />
         <InputField
           label="Purchase Cost (BDT, optional)"
@@ -129,6 +142,10 @@ export default function ProductForm({
           onChangeText={(value) => update("purchaseCost", value)}
           placeholder="0.00"
           keyboardType="decimal-pad"
+          inputRef={purchaseCostInputRef}
+          nextInputRef={
+            allowQuantityEdit ? quantityInputRef : thresholdInputRef
+          }
         />
         {allowQuantityEdit ? (
           <InputField
@@ -137,6 +154,8 @@ export default function ProductForm({
             onChangeText={(value) => update("quantity", value)}
             placeholder="0"
             keyboardType="number-pad"
+            inputRef={quantityInputRef}
+            nextInputRef={thresholdInputRef}
           />
         ) : null}
         <InputField
@@ -145,6 +164,7 @@ export default function ProductForm({
           onChangeText={(value) => update("lowStockThreshold", value)}
           placeholder="5"
           keyboardType="number-pad"
+          inputRef={thresholdInputRef}
         />
         {error ? (
           <Text style={styles.formError}>{error}</Text>
@@ -164,13 +184,20 @@ export default function ProductForm({
         animationType="fade"
         onRequestClose={() => setCategoryOpen(false)}
       >
-        <Pressable style={styles.modalBackdrop} onPress={() => setCategoryOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close category selector"
+            style={StyleSheet.absoluteFill}
+            onPress={() => setCategoryOpen(false)}
+          />
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Select category</Text>
             <ScrollView
               bounces={false}
               showsVerticalScrollIndicator
               style={styles.categoryModalScroll}
+              keyboardShouldPersistTaps="handled"
             >
               {[
                 ...categories,
@@ -191,7 +218,7 @@ export default function ProductForm({
               ))}
             </ScrollView>
           </View>
-        </Pressable>
+        </View>
       </Modal>
     </KeyboardAvoidingView>
   );

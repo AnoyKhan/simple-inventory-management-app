@@ -1,6 +1,5 @@
-import { router } from "expo-router";
-import { useMemo } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { AppState, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import CategorySummary from "@/components/CategorySummary";
@@ -9,7 +8,6 @@ import MonthlyFinancialAnalytics from "@/components/MonthlyFinancialAnalytics";
 import {
     EmptyState,
     PrimaryButton,
-    ProductCard,
     Screen,
     SectionTitle,
     StatCard,
@@ -22,17 +20,56 @@ import {
     getInventoryInsights,
     getInventoryStats,
 } from "@/utils/inventoryAnalytics";
+import {
+  getBangladeshGreeting,
+  millisecondsUntilNextGreetingChange,
+} from "@/utils/greeting";
 
 export default function TabOneScreen() {
+  const [greeting, setGreeting] = useState(() => getBangladeshGreeting());
   const {
     products,
     transactions,
     customers,
     loading,
     error,
-    getStockStatus,
     refreshProducts,
   } = useInventory();
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const clearGreetingTimer = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+
+    const updateGreetingAndSchedule = () => {
+      const now = new Date();
+      setGreeting(getBangladeshGreeting(now));
+      timer = setTimeout(
+        updateGreetingAndSchedule,
+        millisecondsUntilNextGreetingChange(now),
+      );
+    };
+
+    updateGreetingAndSchedule();
+    const appStateSubscription = AppState.addEventListener(
+      "change",
+      (nextAppState) => {
+        clearGreetingTimer();
+        if (nextAppState === "active") updateGreetingAndSchedule();
+      },
+    );
+
+    return () => {
+      clearGreetingTimer();
+      appStateSubscription.remove();
+    };
+  }, []);
+
   const stats = useMemo(() => getInventoryStats(products), [products]);
   const categories = useMemo(() => getCategorySummaries(products), [products]);
   const insights = useMemo(
@@ -52,11 +89,14 @@ export default function TabOneScreen() {
     <Screen>
       <SafeAreaView edges={["top"]} style={styles.safeArea}>
         <ScrollView
+          style={styles.scroll}
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
         >
           <Text style={styles.eyebrow}>INVENTORY MANAGER</Text>
-          <Text style={styles.title}>Good Evening</Text>
+          <Text style={styles.title}>{greeting}</Text>
           <Text style={styles.subtitle}>Here is your shop at a glance.</Text>
           {loading ? (
             <Text style={styles.status}>Loading inventory...</Text>
@@ -110,28 +150,6 @@ export default function TabOneScreen() {
               </View>
               <MonthlyFinancialAnalytics />
               <MonthlyBestSellers />
-              <View style={styles.recentHeader}>
-                <SectionTitle>Recent Products</SectionTitle>
-                <Text
-                  style={styles.link}
-                  onPress={() => router.push("/products")}
-                >
-                  See all
-                </Text>
-              </View>
-              {products.slice(0, 3).map((product) => (
-                <ProductCard
-                  key={product.id}
-                  product={product}
-                  status={getStockStatus(product)}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/product/[id]",
-                      params: { id: product.id },
-                    })
-                  }
-                />
-              ))}
               <SectionTitle>Inventory by Category</SectionTitle>
               {categories.map((category) => (
                 <CategorySummary
@@ -158,7 +176,8 @@ export default function TabOneScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1 },
-  content: { paddingBottom: 30, paddingTop: 26 },
+  scroll: { flex: 1 },
+  content: { flexGrow: 1, paddingBottom: 30, paddingTop: 26 },
   eyebrow: {
     color: colors.primary,
     fontSize: 12,
@@ -169,7 +188,7 @@ const styles = StyleSheet.create({
   subtitle: { color: colors.muted, fontSize: 15, marginTop: 6 },
   status: { color: colors.muted, fontSize: 14, marginTop: 14 },
   stats: { marginBottom: 30, marginTop: 24 },
-  statRow: { flexDirection: "row", marginBottom: 8 },
+  statRow: { flexDirection: "row", gap: 8, marginBottom: 8 },
   emptySection: { marginBottom: 24 },
   emptyText: { color: colors.muted, marginBottom: 18 },
   sectionHeader: {
@@ -184,15 +203,4 @@ const styles = StyleSheet.create({
     padding: 15,
   },
   insight: { color: colors.ink, fontSize: 14, lineHeight: 21, marginBottom: 6 },
-  recentHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  link: {
-    color: colors.primary,
-    fontSize: 14,
-    fontWeight: "700",
-    marginBottom: 14,
-  },
 });

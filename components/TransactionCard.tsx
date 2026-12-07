@@ -2,6 +2,7 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { colors } from "@/components/InventoryUI";
 import { StockTransaction } from "@/types/product";
+import { formatBdtFromCents } from "@/utils/currency";
 
 export default function TransactionCard({
   transaction,
@@ -10,6 +11,10 @@ export default function TransactionCard({
 }) {
   const isStockIn = transaction.type === "IN";
   const isDamage = transaction.type === "DAMAGE";
+  const isCustomerSale = transaction.type === "OUT" && transaction.source === "SALE";
+  const isDirectSale =
+    transaction.type === "OUT" && transaction.source === "DIRECT_STOCK_OUT";
+  const isSale = isCustomerSale || isDirectSale;
   const sign = isStockIn ? "+" : "-";
 
   return (
@@ -23,7 +28,15 @@ export default function TransactionCard({
               { color: isStockIn ? colors.primary : isDamage ? colors.warning : colors.danger },
             ]}
           >
-            {isStockIn ? "Stock In" : isDamage ? "Damage" : "Stock Out"}
+            {isStockIn
+              ? "Stock In"
+              : isDamage
+                ? "Damage"
+                : isCustomerSale
+                  ? "Customer Sale"
+                  : isDirectSale
+                    ? "Direct Sale"
+                    : "Stock Out"}
           </Text>
         </View>
         <Text
@@ -42,6 +55,14 @@ export default function TransactionCard({
         </Text>
         <Text style={styles.date}>{formatDate(transaction.createdAt)}</Text>
       </View>
+      {isSale &&
+      transaction.unitSellingPriceCents != null &&
+      transaction.totalValueCents != null ? (
+        <Text style={styles.saleAmount}>
+          {formatBdtFromCents(transaction.unitSellingPriceCents)} per unit ·{" "}
+          {formatBdtFromCents(transaction.totalValueCents)} total
+        </Text>
+      ) : null}
       {isDamage && transaction.damageReason ? (
         <Text style={styles.damageDetails}>
           {formatDamageReason(transaction.damageReason)}
@@ -110,6 +131,12 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: 13,
     lineHeight: 18,
+    marginTop: 9,
+  },
+  saleAmount: {
+    color: colors.ink,
+    fontSize: 13,
+    fontWeight: "600",
     marginTop: 9,
   },
 });

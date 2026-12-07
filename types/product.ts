@@ -28,7 +28,7 @@ export type StockTransaction = {
   createdAt: string;
   damageReason?: DamageReason;
   damageNote?: string;
-  source: "GENERAL" | "SALE";
+  source: "GENERAL" | "SALE" | "DIRECT_STOCK_OUT";
   unitSellingPriceCents?: number;
   unitPurchaseCostCents?: number;
   totalValueCents?: number;

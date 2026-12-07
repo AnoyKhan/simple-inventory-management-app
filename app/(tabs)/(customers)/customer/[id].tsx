@@ -34,7 +34,12 @@ export default function CustomerDetailsScreen() {
   if (!customer) return <Screen><Text style={styles.status}>Customer not found.</Text></Screen>;
   return (
     <Screen>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+      >
         <View style={styles.hero}>
           <Text style={styles.name}>{customer.fullName}</Text>
           <Text style={styles.meta}>{customer.phone}</Text>
@@ -107,7 +112,8 @@ export default function CustomerDetailsScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { gap: 12, paddingBottom: 30, paddingTop: 22 },
+  scroll: { flex: 1 },
+  content: { flexGrow: 1, gap: 12, paddingBottom: 30, paddingTop: 22 },
   hero: { backgroundColor: colors.surface, borderRadius: 16, gap: 6, padding: 20 },
   name: { color: colors.ink, fontSize: 24, fontWeight: "800" },
   meta: { color: colors.muted, fontSize: 14 },
